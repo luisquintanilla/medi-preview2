@@ -25,6 +25,7 @@ Spike S3, [RESULT.md](../spikes/s3-images/RESULT.md). Recall@5 by question bucke
 | P3 dedicated image chunk | 91.7% | 100% | 100% |
 
 - The current rule discards verbatim OCR for a model caption. On the facilities table, the caption dropped facts and hallucinated one.
+- **It happens out of the box with cloud providers, with no enricher** (S9, [RESULT.md](../spikes/s9-pr-evidence/RESULT.md)). Document Intelligence and Content Understanding (`prebuilt-layout`) set both a short caption and the figure's OCR text on the same image element. On a ParseBench chart page, 12 of 17 ground-truth tokens are in the OCR text only, and they are missing from every chunk. Chunk recall is 0.29, while `GetText()` on the same document scores 1.00.
 - `ImageAlternativeTextEnricher` silently produced zero captions with a local VLM: the batch prompt with a `string[]` schema returns the wrong count, and the result is dropped with only a log entry.
 
 ## Decision

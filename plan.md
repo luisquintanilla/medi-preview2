@@ -496,4 +496,16 @@ Evidence is in `spikes/*/RESULT.md`; each decision is an ADR in `decisions/`. Al
 - **Samples:** guard against empty retrieval; without it the model invents citations (S6).
 - **Launch dependency (G4, F3):** publish at least one CommunityToolkit extraction provider (PdfPig) to NuGet. CommunityToolkit follow-ups: Docstrum as the PdfPig default segmenter; page numbers from the VLM provider; pages and paragraph regions from the Content Understanding adapter (today one whole-document element).
 - **Verified in the Wave 2 cloud run:** Document Intelligence 100% page and region fidelity; Mistral pages only; Content Understanding adapter coarse (S6). Hosted chat models (`gpt-4.1-mini`, `gpt-4.1`) honor the enricher's one-caption-per-image contract, and the mini caption still drops facts, so A3 P1 stands (S3). #7297 not reproduced with hosted embeddings (S8). pgvector works; Azure AI Search needs the record fix (S4).
+- **Measured the two open PRs live (S9):**
+  - dotnet/extensions#7963 lifts app-code reading from 0.05–0.06 to 0.85–0.91 recall on Document Intelligence and Content Understanding (`prebuilt-layout`), and leaves MEDI chunks byte-identical. Position it as the reading API, not a retrieval fix.
+  - CommunityToolkit/AI#102 takes VLM answers citing the right page from 0% to 42% (`PageRendering`) and to 100% (with Markdown `ReplyDecoding`).
+  - New items:
+    - the A3 image-text loss reproduces out of the box on DI and CU charts (12 of 17 tokens);
+    - `SectionChunker`/`HeaderChunker` throw at a 256-token budget on table-heavy pages;
+    - chunk `SourceElements` cite whole tables (35× the chunk text);
+    - the DI adapter crashes on overlapping table cells (CommunityToolkit/AI#95);
+    - no Markdown `DocumentExtractionClient` ships for `ReplyDecoding`;
+    - rendered VLM mode fails the whole PDF when one page fails;
+    - the incomplete-reply guard needs a truthful finish reason;
+    - default Content Understanding to `prebuilt-layout` once #7963 and the image fix land.
 - **Still unverified:** Cosmos DB and Pinecone (likely hit the same `DocumentId` issue); scanned PDFs; P0 to P4 scoring with a dedicated OCR provider.

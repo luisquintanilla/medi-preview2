@@ -6,19 +6,24 @@
 // 11.1.0-spike.v7904, so a clean run is also the binary-compatibility check.
 // Model outputs are cached in model-outputs.json; delete it and set SPIKE_OLLAMA=1 to regenerate.
 //   make-handbook.cs first, then: SPIKE_OLLAMA=1 ./run.ps1 s6-hero/s6.cs -Variant v7904
+// -Ctk ctk102 runs against CommunityToolkit/AI#102 and adds rows that use its PageRendering and ReplyDecoding options.
+// SPIKE_RUNS=vlm,vlm-rendered limits the runs.
 #:package Microsoft.Extensions.DataIngestion@$(Medi)
 #:package Microsoft.Extensions.DataIngestion.DocumentExtraction@$(Medi)
 #:package Microsoft.Extensions.DocumentExtraction.Abstractions@$(Medi)
-#:package CommunityToolkit.DocumentExtraction.PdfPig@1.0.0-spike.ctk
-#:package CommunityToolkit.DocumentExtraction.VisionLanguageModel@1.0.0-spike.ctk
-#:package CommunityToolkit.DocumentExtraction.AzureDocumentIntelligence@1.0.0-spike.ctk
-#:package CommunityToolkit.DocumentExtraction.AzureContentUnderstanding@1.0.0-spike.ctk
-#:package CommunityToolkit.DocumentExtraction.Mistral@1.0.0-spike.ctk
+#:package CommunityToolkit.DocumentExtraction.PdfPig@$(Ctk)
+#:package CommunityToolkit.DocumentExtraction.VisionLanguageModel@$(Ctk)
+#:package CommunityToolkit.DocumentExtraction.AzureDocumentIntelligence@$(Ctk)
+#:package CommunityToolkit.DocumentExtraction.AzureContentUnderstanding@$(Ctk)
+#:package CommunityToolkit.DocumentExtraction.Mistral@$(Ctk)
 #:package Microsoft.ML.Tokenizers.Data.O200kBase@1.0.1
 #:package System.Drawing.Common@10.0.5
 #:project ../SpikeKit/SpikeKit.csproj
 #:property TargetFramework=net10.0
 #:property PublishAot=false
+#:property Ctk=1.0.0-spike.ctk
+#:property CtkTag=ctk
+#:property DefineConstants=$(DefineConstants);CTK_$(CtkTag)
 #:property NoWarn=$(NoWarn);MEDI001;EXTEXP0019;MEDE0001;MEAI001;IL2026;IL3050;CTDE0001;CA1416
 
 using System.Drawing;
@@ -72,6 +77,8 @@ var report = new Report($"S6 hero end-to-end: {variant}")
     .Line($"Binary compatibility: toolkit providers compiled against {ctkRef.Name} {ctkRef.Version}; loaded {abstractions.Name} {abstractions.Version} from {variant}.")
     .Line("");
 
+var pageImages = Directory.GetFiles(pdfDir, "handbook-p*.png").Order().Select(f => new FileInfo(f)).ToArray();
+
 // Cloud providers: construct only, unless SPIKE_CLOUD=1 (Entra ID via the Azure CLI identity; endpoints from env, see spikes/local/azure.env).
 bool cloud = Environment.GetEnvironmentVariable("SPIKE_CLOUD") == "1";
 var construct = new List<object?[]>();
@@ -89,7 +96,6 @@ foreach (string name in new[] { "document-intelligence", "content-understanding"
     }
 }
 
-var pageImages = Directory.GetFiles(pdfDir, "handbook-p*.png").Order().Select(f => new FileInfo(f)).ToArray();
 var pdf = new FileInfo(Path.Combine(pdfDir, "handbook.pdf"));
 var runs = new (string Name, string Provider, string Chunker, string Label, FileInfo[] Files)[]
 {
@@ -100,6 +106,11 @@ var runs = new (string Name, string Provider, string Chunker, string Label, File
     ("docstrum-roles", "docstrum-roles", "header", "PdfPig Docstrum blocks + font-size roleResolver + HeaderChunker", [pdf]),
     ("vlm", "vlm", "header", $"VLM ({Models.VisionModel}) on page images + HeaderChunker", pageImages),
     ("vlm-structured", "vlm-structured", "header", $"VLM ({Models.VisionModel}, structured output) on page images", pageImages),
+#if CTK_ctk102
+    ("vlm-rendered", "vlm-rendered", "header", $"VLM ({Models.VisionModel}) on the PDF, rendered page by page (#102 PageRendering)", [pdf]),
+    ("vlm-rendered-md", "vlm-rendered-md", "header", $"VLM ({Models.VisionModel}), PageRendering + Markdown ReplyDecoding (#102)", [pdf]),
+    ("vlm-rendered-structured", "vlm-rendered-structured", "header", $"VLM ({Models.VisionModel}, structured output), PageRendering (#102)", [pdf]),
+#endif
 };
 if (cloud)
 {
@@ -110,6 +121,8 @@ if (cloud)
         ("di-section", "document-intelligence", "section", "Azure Document Intelligence (prebuilt-layout) + SectionChunker", [pdf]),
         ("cu", "content-understanding", "header", "Azure Content Understanding (prebuilt-document) + HeaderChunker", [pdf]),
         ("cu-section", "content-understanding", "section", "Azure Content Understanding (prebuilt-document) + SectionChunker", [pdf]),
+        ("cu-layout", "content-understanding-layout", "header", "Azure Content Understanding (prebuilt-layout) + HeaderChunker", [pdf]),
+        ("cu-layout-section", "content-understanding-layout", "section", "Azure Content Understanding (prebuilt-layout) + SectionChunker", [pdf]),
         ("mistral", "mistral", "header", "Mistral OCR (Foundry) + HeaderChunker", [pdf]),
         ("mistral-section", "mistral", "section", "Mistral OCR (Foundry) + SectionChunker", [pdf]),
     ];
@@ -117,6 +130,12 @@ if (cloud)
 
 var summary = new List<object?[]>();
 var details = new StringBuilder();
+string ctk = Environment.GetEnvironmentVariable("SPIKE_CTK") ?? "ctk";
+if (Environment.GetEnvironmentVariable("SPIKE_RUNS") is { Length: > 0 } only)
+{
+    runs = [.. runs.Where(r => only.Split(',').Contains(r.Name))];
+}
+
 foreach (var (name, provider, chunkerKind, label, files) in runs)
 {
     // ---- the hero: one line picks the provider; the rest is unchanged ----
@@ -160,7 +179,7 @@ foreach (var (name, provider, chunkerKind, label, files) in runs)
         if (region is not null) located++;
         if (q.Id == "q6" && region is not null)
         {
-            bool localGeometry = !runs.Any(r => r.Name == name && r.Provider is "document-intelligence" or "content-understanding" or "mistral");
+            bool localGeometry = !runs.Any(r => r.Name == name && r.Provider is "document-intelligence" or "content-understanding" or "content-understanding-layout" or "mistral");
             details.AppendLine(localGeometry
                 ? $"q6 answer block on p.{region.P}, box [{string.Join(", ", region.B)}]: `{Highlight(region, $"highlight-{name}.png")}`."
                 : $"q6 answer block on p.{region.P}, box [{string.Join(", ", region.B)}] (provider units; not rendered).").AppendLine();
@@ -204,7 +223,8 @@ report.Table(["Run", "Ingest", "Records", "Page on record", "Spans pages", "Regi
     .Line("## Per question")
     .Line("")
     .Line(details.ToString().TrimEnd());
-string resultsPath = Path.Combine(here, cloud ? $"results-{variant}-cloud.md" : $"results-{variant}.md");
+string suffix = (ctk == "ctk" ? "" : $"-{ctk}") + (cloud ? "-cloud" : "") + (Environment.GetEnvironmentVariable("SPIKE_RUNS") is { Length: > 0 } ? "-subset" : "");
+string resultsPath = Path.Combine(here, $"results-{variant}{suffix}.md");
 File.Delete(resultsPath);
 report.Write(resultsPath);
 cache.Save();
@@ -218,6 +238,12 @@ DocumentExtractionClient Provider(string name) => name switch
     "docstrum-roles" => new PdfPigDocumentExtractionClient(DocstrumBoundingBoxes.Instance, roleResolver: FontRole),
     "vlm" => new VisionLanguageModelDocumentExtractionClient(vision),
     "vlm-structured" => new VisionLanguageModelDocumentExtractionClient(vision, new() { UseStructuredOutput = true }),
+#if CTK_ctk102
+    "vlm-rendered" => new VisionLanguageModelDocumentExtractionClient(vision, new() { PageRendering = new(RenderPages) }),
+    "vlm-rendered-md" => new VisionLanguageModelDocumentExtractionClient(vision, new() { PageRendering = new(RenderPages), ReplyDecoding = new(new MarkdownDecoder()) }),
+    "vlm-rendered-structured" => new VisionLanguageModelDocumentExtractionClient(vision, new() { PageRendering = new(RenderPages), UseStructuredOutput = true }),
+#endif
+    "content-understanding-layout" => new ContentUnderstandingExtractionClient(CloudUri("AZURE_CONTENT_UNDERSTANDING_ENDPOINT"), CloudCredential(), new() { AnalyzerId = "prebuilt-layout" }),
     "document-intelligence" => new DocumentIntelligenceExtractionClient(CloudUri("AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT"), CloudCredential()),
     "content-understanding" => new ContentUnderstandingExtractionClient(CloudUri("AZURE_CONTENT_UNDERSTANDING_ENDPOINT"), CloudCredential()),
     "mistral" => new MistralDocumentExtractionClient(CloudUri("AZURE_MISTRAL_OCR_URI"), CloudCredential(),
@@ -228,6 +254,20 @@ DocumentExtractionClient Provider(string name) => name switch
 Uri CloudUri(string env) => cloud ? new Uri(Environment.GetEnvironmentVariable(env) ?? throw new InvalidOperationException($"Set {env}.")) : new Uri("https://example.invalid/");
 
 TokenCredential CloudCredential() => cloud ? Models.Credential : new StubCredential();
+
+#if CTK_ctk102
+// The application's page renderer for #102's PageRendering. It yields the page images make-handbook.cs rendered from
+// handbook.pdf (the same pixels the "vlm" row sends), each with the page number it came from.
+async IAsyncEnumerable<RenderedPage> RenderPages(Stream document, string identifier, [EnumeratorCancellation] CancellationToken cancellationToken)
+{
+    await Task.Yield();
+    foreach (var image in pageImages)
+    {
+        int number = PageFromName(image.FullName)!.Value;
+        yield return new RenderedPage(new DataContent(File.ReadAllBytes(image.FullName), "image/png"), new ExtractionDocumentSourcePage($"{identifier}#page={number}", number));
+    }
+}
+#endif
 
 string Highlight(Region region, string fileName)
 {
@@ -368,5 +408,51 @@ sealed class CachedChatClient(IChatClient inner, ModelCache cache) : DelegatingC
 
         string text = await cache.GetOrAdd("chat", request.ToString(), async () => (await base.GetResponseAsync(list, options, cancellationToken)).Text);
         return new ChatResponse(new ChatMessage(ChatRole.Assistant, text));
+    }
+}
+
+/// <summary>
+/// Minimal Markdown reply decoder for #102's ReplyDecoding (no shipped DocumentExtractionClient decodes Markdown yet):
+/// ATX headings become heading elements; other blank-line-separated blocks (paragraphs, lists, tables) become text.
+/// </summary>
+sealed class MarkdownDecoder : DocumentExtractionClient
+{
+    public override async Task<ExtractionDocument> ExtractAsync(Stream document, string identifier, string mediaType, DocumentExtractionOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        string text = await new StreamReader(document).ReadToEndAsync(cancellationToken);
+        text = Regex.Replace(text, @"^\s*```(?:markdown|md)?\s*\n|\n\s*```\s*$", "");
+        var output = new ExtractionDocument(identifier);
+        var section = new ExtractionDocumentSection();
+        output.Sections.Add(section);
+        var block = new StringBuilder();
+        foreach (string raw in text.Split('\n'))
+        {
+            string line = raw.TrimEnd('\r');
+            if (Regex.Match(line, @"^(#{1,6})\s+(.+?)\s*#*\s*$") is { Success: true } heading)
+            {
+                Flush();
+                section.Elements.Add(new ExtractionDocumentTextElement(new TextContent(heading.Groups[2].Value), "heading") { HeadingLevel = heading.Groups[1].Length });
+            }
+            else if (string.IsNullOrWhiteSpace(line))
+            {
+                Flush();
+            }
+            else
+            {
+                block.AppendLine(line);
+            }
+        }
+
+        Flush();
+        return output;
+
+        void Flush()
+        {
+            if (block.Length > 0)
+            {
+                section.Elements.Add(new ExtractionDocumentTextElement(new TextContent(block.ToString().TrimEnd())));
+                block.Clear();
+            }
+        }
     }
 }

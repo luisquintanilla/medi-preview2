@@ -11,7 +11,7 @@ This repo holds the plan, the decision records, the spike evidence and the conte
 | | |
 |---|---|
 | **Target** | dotnet/extensions monthly release, January 2027. This is a goal, not a commitment. |
-| **Current stage** | **1. Evidence**: local and cloud spikes done (S0–S8). Decision brief ready: [decision log](plan.md#7-decision-log-stage-1-gate). |
+| **Current stage** | **1. Evidence**: local and cloud spikes done (S0–S8), and the open PRs dotnet/extensions#7963 and CommunityToolkit/AI#102 measured live ([S9](spikes/s9-pr-evidence/RESULT.md)). Decision brief ready: [decision log](plan.md#7-decision-log-stage-1-gate). |
 | **Next checkpoint** | Owner signs off A1–A5 and the theme (issue #13), then Stage 2 starts. |
 | **Owner** | Repo owner |
 

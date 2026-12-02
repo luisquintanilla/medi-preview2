@@ -22,6 +22,7 @@ Spike S2, [RESULT.md](../spikes/s2-surface/RESULT.md). Consumers compiled with d
 - Under dotnet/extensions#7904 (Va), **every extensibility path** fails with EXTEXP0019: custom chunker, custom reader, an enricher that inspects elements, even `foreach` over `Sections`. Extraction users also need MEDE0001.
 - Vb (Documents.Abstractions at `preview`) removes the assembly-level attribute, so the matrix would be all clear except MEDE0001. Its cost is an API-review commitment on dotnet/extensions#7963 and dotnet/extensions#7991.
 - Vc (annotate bridged members) gives the same user experience as Va and isn't worth doing.
+- The value of dotnet/extensions#7963 was measured in S9 ([RESULT.md](../spikes/s9-pr-evidence/RESULT.md)). The two-level loop that app code writes recovers 5–6% of a page from Document Intelligence and Content Understanding (`prebuilt-layout`); `GetText()` recovers 85–91%. MEDI's own chunks are byte-identical with and without it. So #7963 is the reading API for app code, samples and custom components, and it doesn't change retrieval quality. That is the API Vb commits to.
 
 ## Decision
 
