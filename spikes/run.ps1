@@ -13,7 +13,7 @@
 #>
 param(
     [Parameter(Mandatory, Position = 0)] [string] $File,
-    [ValidateSet('v0', 'port', 'v7488', 'v7454', 'v7904')] [string] $Variant = 'port',
+    [ValidateSet('v0', 'port', 'v7488', 'v7454', 'v7904', 'p7994')] [string] $Variant = 'port',
     [Parameter(ValueFromRemainingArguments)] [string[]] $Rest
 )
 $ErrorActionPreference = 'Stop'
