@@ -11,14 +11,14 @@ This repo holds the plan, the decision records, the spike evidence and the conte
 | | |
 |---|---|
 | **Target** | dotnet/extensions monthly release, January 2027. This is a goal, not a commitment. |
-| **Current stage** | **1. Evidence**: not started yet |
+| **Current stage** | **1. Evidence**: in progress. S7 done ([result](spikes/s7-vehicle/RESULT.md)): port the MEDI diff onto `main`. |
 | **Next checkpoint** | Stage 1: spike evidence feeds decisions A1–A5 and the theme wording |
 | **Owner** | Repo owner |
 
 | Stage | Scope | Status |
 |---|---|---|
 | 0. Home | This repo, issue tracker, sensitivity gate | Done |
-| 1. Evidence | Spikes S7, S0, S1–S8 → decision records A1–A5 and theme wording | Not started |
+| 1. Evidence | Spikes S7, S0, S1–S8 → decision records A1–A5 and theme wording | In progress (S7 done) |
 | 2. Engineering | PRs in dotnet/extensions (Phases B–D1) | Not started |
 | 3. Content | Docs, samples, blog and release-notes drafts (Phases E–G) | Not started |
 | 4. Release | Monthly release (Phase D3–D4) | Not started |
