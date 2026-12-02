@@ -16,12 +16,27 @@ How should a pipeline accept documents that were already extracted, so that no r
 
 ## Evidence
 
-_Pending spike S1. Link its RESULT.md here._
+Spike S1, [RESULT.md](../spikes/s1-readerless/RESULT.md). 20 database rows, 4 variants (port, dotnet/extensions#7488, dotnet/extensions#7454, dotnet/extensions#7904).
+
+| | port | #7488 | #7454 | #7904 |
+|---|---|---|---|---|
+| Ingest rows without a fake `FileInfo` | no | yes | yes | yes |
+| Error span and log on failure | yes | **no** | yes | yes |
+| Caller sees cancellation | **no** | yes | **no** | yes |
+| Reader constructor kept | yes | no | no | yes |
+| Element model change bundled | no | no | no | **yes** |
+
+S6 reused the v7904 shape for the hero ([RESULT.md](../spikes/s6-hero/RESULT.md)) with no friction.
 
 ## Decision
 
-_Pending._
+**Recommended, awaiting owner sign-off:**
+- Adopt the dotnet/extensions#7904 pipeline shape: keep the reader constructor and add a readerless constructor with `Task<IngestionDocument> ProcessAsync(IngestionDocument)`.
+- Land it **separately from** #7904's document-model replacement, which A2 and A3 decide.
+- Defer `IAsyncEnumerable<IngestionDocument>` input to a later preview.
 
 ## Consequences
 
-_Pending._
+- Phase C must fix two bugs whatever shape lands: the file loop turns `OperationCanceledException` into per-document failures, and the `SetMetadata` default.
+- dotnet/extensions#7488 and dotnet/extensions#7454 get close comments that point at the chosen shape (drafted for owner approval; not posted).
+- Docs show the caller-owned loop plus try/catch for many documents.

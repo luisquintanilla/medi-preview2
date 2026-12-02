@@ -223,7 +223,7 @@ The current recommendations below are the **hypotheses under test, not conclusio
 - **Consumption mode 1:** `#:project <worktree>\src\Libraries\…\*.csproj`.
   - **First task:** a probe file must build against one Arcade-based project. Risks: Arcade SDK resolution through the repo's `global.json`, and the repo's pinned SDK differing from the installed SDK.
 - **Consumption mode 2 (fallback):** `dotnet pack` the DataIngestion, Documents and DocumentExtraction projects from each worktree into `feed/<variant>`, with a unique version suffix such as `11.1.0-spike.s1-7488`. Each spike folder gets a `nuget.config` pointing to that feed plus the public package sources. Spikes then use `#:package …@<suffix>`.
-- **Shipped packages work directly:** Documents and DocumentExtraction 11.0.1-preview.1 are on NuGet, and so are the CommunityToolkit/AI providers.
+- **Shipped packages:** Documents and DocumentExtraction 11.0.1-preview.1 are on NuGet. The CommunityToolkit/AI extraction providers are **not** on NuGet (found in S6); the spikes pack them locally into the spike feed.
 - **Machine-specific setup** (PATH, proxies, feed workarounds) lives in a git-ignored `local.md`, never in the repo.
 - **Models:**
   - Local by default: Ollama `nomic-embed-text` and `llama3.2`. Results are reproducible and free.
@@ -463,3 +463,34 @@ The current recommendations below are the **hypotheses under test, not conclusio
   - A missing service shrinks the spike's scope; it never blocks the gate.
 - **`#:project` can't build Arcade-based projects from outside the repo.** Mitigation: the S0 probe runs before anything else, and the packed local feed is a ready fallback.
 - **S6 disproves part of the theme** (for example, providers don't populate `Sources`). Mitigation: that is the point of S6. Narrow the claim before the blog is written, not after.
+
+---
+
+## 7. Decision log (Stage 1 gate)
+
+Evidence is in `spikes/*/RESULT.md`; each decision is an ADR in `decisions/`. All are **recommended, awaiting owner sign-off** (tracked in issue #13). Public API decisions also need dotnet/extensions API review.
+
+| ID | Recommendation | Evidence |
+|---|---|---|
+| A1 | dotnet/extensions#7904 pipeline shape (reader constructor kept, readerless `ProcessAsync(IngestionDocument)`), landed separately from its document-model replacement. Defer `IAsyncEnumerable` input. | S1 |
+| A2 | Vb (Documents.Abstractions at `preview`) if dotnet/extensions#7963 and #7991 clear API review before code-complete, else Va with the `EXTEXP0019` suppression documented. Skip Vc. | S2 |
+| A3 | P1: emit caption + OCR. Figure-OCR recall 60% → 100%, body unchanged. P3 is a Preview 3 candidate. | S3 |
+| A4 | Blockers: zero-chunk re-ingest keeps stale chunks, empty Markdown throws, absolute-path `DocumentId`. Should-fix: `VectorStoreWriter.DeleteAsync(documentId)`. Keep Guid keys; land #7789. | S4 (InMemory, SQLite-vec, Qdrant), S8 |
+| A5 | L1: separate DocumentExtraction package at `dev` with MEDE0001. Revisit L2 at `preview`. | S5, S6 |
+| T | "Grounded by default." Tagline: "Every chunk knows where it came from: the page, and the region on that page, with providers that report layout." Drop "any document" and "any provider" claims. | S6 |
+
+**Changes to the plan that follow from the evidence:**
+- **Theme (section 1):** the "Any document" pillar becomes "Bring your extractor". "Production-ready store" becomes "Predictable re-ingest and deletes" until the A4 blockers land. The hero uses PdfPig with Docstrum and `SectionChunker`.
+- **New Phase C items:**
+  - zero-chunk documents purge old chunks and are visible to the caller (S4, S6, S8);
+  - empty Markdown yields an empty document (S4, S8);
+  - stable default `DocumentId` (S4);
+  - `VectorStoreWriter.DeleteAsync(documentId)` (S4);
+  - `OperationCanceledException` propagation and the `SetMetadata` default (S1);
+  - `ImageAlternativeTextEnricher`: one image per call, and surface un-enriched images (S3);
+  - `SearchAsync(string)` against an ingestion record throws because the vector input is `AIContent`; fix the DX or document `new TextContent(query)` (S6).
+- **MarkdownReader:** land dotnet/extensions#7994 *and* #7904's parser fixes; they fix disjoint shapes (S8). The S8 nested-list question ("21 days") is the blog's before/after.
+- **Chunkers:** no chunker is page-aware; `HeaderChunker` merges pages. Docs recommend `SectionChunker` for paged documents. `HeaderChunker` ignores `OverlapTokens` (#7825 confirmed).
+- **Samples:** guard against empty retrieval; without it the model invents citations (S6).
+- **Launch dependency (G4, F3):** publish at least one CommunityToolkit extraction provider (PdfPig) to NuGet. CommunityToolkit follow-ups: Docstrum as the PdfPig default segmenter; page numbers from the VLM provider.
+- **Still unverified (Wave 2 cloud, needs credentials):** Azure Document Intelligence, Content Understanding and Mistral end to end; hosted-model enricher behavior; pgvector and Azure AI Search keys; Azure OpenAI confirmation runs.

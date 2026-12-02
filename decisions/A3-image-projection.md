@@ -16,12 +16,22 @@ When an extracted image has OCR text, a caption, or both, what does the ingestio
 
 ## Evidence
 
-_Pending spike S3. Link its RESULT.md here._
+Spike S3, [RESULT.md](../spikes/s3-images/RESULT.md). Recall@5 by question bucket:
+
+| Projection | Body (12) | Figure-OCR (5) | Caption (3) |
+|---|---|---|---|
+| P0 `AlternativeText ?? Text` (current) | 91.7% | **60%** | 100% |
+| **P1 caption + OCR** | 91.7% | **100%** | 100% |
+| P3 dedicated image chunk | 91.7% | 100% | 100% |
+
+- The current rule discards verbatim OCR for a model caption. On the facilities table, the caption dropped facts and hallucinated one.
+- `ImageAlternativeTextEnricher` silently produced zero captions with a local VLM: the batch prompt with a `string[]` schema returns the wrong count, and the result is dropped with only a log entry.
 
 ## Decision
 
-_Pending._
+**Recommended, awaiting owner sign-off:** **P1**. When an image element has both a caption and OCR text, emit both (a one-line change in `GetSemanticContent`). P3 is a Preview 3 candidate because it needs chunker work.
 
 ## Consequences
 
-_Pending._
+- Phase C adds: `ImageAlternativeTextEnricher` asks for one image per call (or an index-keyed object schema), and surfaces un-enriched images instead of only logging.
+- Hosted-model enricher behavior is unverified until the cloud run.

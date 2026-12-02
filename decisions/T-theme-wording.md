@@ -16,12 +16,29 @@ Does the hero end-to-end sample prove the "Grounded" promise (any document → a
 
 ## Evidence
 
-_Pending spike S6. Link its RESULT.md here._
+Spike S6, [RESULT.md](../spikes/s6-hero/RESULT.md). One 6-page PDF, 12 golden questions, local models.
+
+| Pipeline | Page on record | Answer cites the right page |
+|---|---|---|
+| PdfPig defaults + HeaderChunker | 100% | 58% (chunks span pages) |
+| PdfPig defaults + SectionChunker | 100% | 92% (region is the whole page) |
+| **PdfPig Docstrum + SectionChunker** | 100% | **100%**, with a tight highlight box |
+| VLM provider | 0% | 0% (no page numbers) |
+
+- The hero is 25 lines; store to cited answer is 14.
+- It works only with the right provider settings and chunker. "Any provider" doesn't hold: the VLM provider reports no pages, and the cloud providers were construct-only here.
+- Empty retrieval produced a hallucinated citation, so samples need a no-sources guard.
 
 ## Decision
 
-_Pending._
+**Recommended, awaiting owner sign-off:**
+- Theme name: **"Grounded by default."**
+- Tagline: **"Every chunk knows where it came from: the page, and the region on that page, with providers that report layout."**
+- Retire "From any document to a cited answer" and "any provider" claims.
 
 ## Consequences
 
-_Pending._
+- The hero uses PdfPig with Docstrum and `SectionChunker`, and guards against empty retrieval.
+- The "Any document" pillar becomes "Bring your extractor": swap providers with one line, and citations carry over when the provider reports layout.
+- Docs say which chunkers keep page boundaries; no chunker is page-aware today.
+- Cloud-provider runs (Wave 2 cloud) can widen the wording later.

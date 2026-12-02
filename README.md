@@ -2,7 +2,7 @@
 
 A working space for shipping **Microsoft.Extensions.DataIngestion (MEDI) Preview 2** from [dotnet/extensions](https://github.com/dotnet/extensions).
 
-> **From any document to a cited answer.** Use any extractor and any source with one pipeline. Every chunk can be traced back to its source.
+> **Grounded by default.** Every chunk knows where it came from: the page, and the region on that page, with providers that report layout. (Recommended wording from spike S6; awaiting owner sign-off.)
 
 This repo holds the plan, the decision records, the spike evidence and the content drafts. **It is not official product documentation or a support channel.** File product bugs and feature requests in [dotnet/extensions](https://github.com/dotnet/extensions/issues).
 
@@ -11,14 +11,14 @@ This repo holds the plan, the decision records, the spike evidence and the conte
 | | |
 |---|---|
 | **Target** | dotnet/extensions monthly release, January 2027. This is a goal, not a commitment. |
-| **Current stage** | **1. Evidence**: in progress. S7 done ([result](spikes/s7-vehicle/RESULT.md)): port the MEDI diff onto `main`. |
-| **Next checkpoint** | Stage 1: spike evidence feeds decisions A1–A5 and the theme wording |
+| **Current stage** | **1. Evidence**: local spikes done (S0–S8). Decision brief ready: [decision log](plan.md#7-decision-log-stage-1-gate). |
+| **Next checkpoint** | Owner signs off A1–A5 and the theme (issue #13), then Stage 2 starts. Cloud-provider runs wait for credentials. |
 | **Owner** | Repo owner |
 
 | Stage | Scope | Status |
 |---|---|---|
 | 0. Home | This repo, issue tracker, sensitivity gate | Done |
-| 1. Evidence | Spikes S7, S0, S1–S8 → decision records A1–A5 and theme wording | In progress (S7 done) |
+| 1. Evidence | Spikes S7, S0, S1–S8 → decision records A1–A5 and theme wording | Local done; awaiting sign-off |
 | 2. Engineering | PRs in dotnet/extensions (Phases B–D1) | Not started |
 | 3. Content | Docs, samples, blog and release-notes drafts (Phases E–G) | Not started |
 | 4. Release | Monthly release (Phase D3–D4) | Not started |
@@ -27,12 +27,12 @@ This repo holds the plan, the decision records, the spike evidence and the conte
 
 | ID | Question | Status | Record |
 |---|---|---|---|
-| A1 | Readerless pipeline shape | Proposed, spike S1 | [ADR](decisions/A1-readerless-pipeline-shape.md) |
-| A2 | Experimental surface and Documents stage | Proposed, spike S2 | [ADR](decisions/A2-documents-stage.md) |
-| A3 | Image caption vs OCR projection | Proposed, spike S3 | [ADR](decisions/A3-image-projection.md) |
-| A4 | Keys and re-ingestion | Proposed, spike S4 | [ADR](decisions/A4-keys-and-reingestion.md) |
-| A5 | Package shape for `DocumentExtractionReader` | Proposed, spike S5 | [ADR](decisions/A5-extraction-reader-package.md) |
-| T | Theme wording | Proposed, spike S6 | [ADR](decisions/T-theme-wording.md) |
+| A1 | Readerless pipeline shape | Recommended: dotnet/extensions#7904 shape, split from model change | [ADR](decisions/A1-readerless-pipeline-shape.md) |
+| A2 | Experimental surface and Documents stage | Recommended: Vb if API review lands, else Va | [ADR](decisions/A2-documents-stage.md) |
+| A3 | Image caption vs OCR projection | Recommended: P1: caption + OCR | [ADR](decisions/A3-image-projection.md) |
+| A4 | Keys and re-ingestion | Recommended: 3 blockers + DeleteAsync | [ADR](decisions/A4-keys-and-reingestion.md) |
+| A5 | Package shape for `DocumentExtractionReader` | Recommended: L1: separate dev-stage package | [ADR](decisions/A5-extraction-reader-package.md) |
+| T | Theme wording | Recommended: "Grounded by default", narrowed | [ADR](decisions/T-theme-wording.md) |
 
 ## Layout
 
