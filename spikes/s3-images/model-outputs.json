@@ -1,0 +1,15 @@
+{
+  "VisionModel": "qwen2.5vl:3b",
+  "Images": {
+    "route-map.png": {
+      "Caption": "Harbor Line route map: H1 to Old Quay (step-free), H2 to Lantern Point (step-free), H3 express to Saltmarsh (step-free), Gull Island (11 steps at low tide).",
+      "CaptionSource": "direct per-image call with the enricher\u0027s prompt; ImageAlternativeTextEnricher returned nothing at BatchSize 20 and 1",
+      "Ocr": "Harbor Line route map\nGull Island (11 steps at low tide)\nH2\nLantern Point (step-free)\nH1\nOld Quay (step-free)\nH3 express\nSaltmarsh (step-free)"
+    },
+    "pier-facilities.png": {
+      "Caption": "A table showing the facilities available at different piers on the Harbor Line. Old Quay has 24 bike racks, Lantern Point has 8, Gull Island has 0, and Saltmarsh has 12. All piers have toilets, except Gull Island. Kiosks are available at Old Quay and Gull Island, but not at Lantern Point or Saltmarsh. Bike racks are free, and kiosks are open from 07:00 to 19:00.",
+      "CaptionSource": "direct per-image call with the enricher\u0027s prompt; ImageAlternativeTextEnricher returned nothing at BatchSize 20 and 1",
+      "Ocr": "Harbor Line pier facilities\nPier Bike racks Toilets Kiosk\nOld Quay 24 Yes Driftwood Cafe\nLantern Point 8 Yes None\nGull Island 0 No Kelp Kiosk\nSaltmarsh 12 No None\nBike racks are free. Kiosks open 07:00 to 19:00."
+    }
+  }
+}

@@ -6,4 +6,5 @@ Every file committed under `spikes/corpus/` must have a row here. Files without 
 |---|---|---|---|
 | docs/*.md | written for this repo | CC0 1.0 | yes |
 | images/route-map.png | generated for this repo (System.Drawing) | CC0 1.0 | yes |
+| images/pier-facilities.png | generated for this repo (System.Drawing) | CC0 1.0 | yes |
 | golden.jsonl | written for this repo | CC0 1.0 | yes |

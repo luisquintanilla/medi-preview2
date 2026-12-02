@@ -12,4 +12,5 @@ The content describes a fictional ferry operator, "Harbor Line", so answers cann
 | docs/lost-property.md | short doc (single chunk) |
 | docs/incidents.md | numbered lists, block quotes, links |
 | images/route-map.png | generated image for S3 (text rendered into pixels) |
+| images/pier-facilities.png | generated table image for S3; its facts appear nowhere in docs/ (figure-only answers) |
 | golden.jsonl | question, expected doc, required phrases |
