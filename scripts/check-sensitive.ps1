@@ -43,6 +43,8 @@ $patterns = [ordered]@{
 $self = 'scripts/check-sensitive.ps1'
 $files = @(git ls-files) + @(git diff --cached --name-only) | Sort-Object -Unique | Where-Object { $_ -and $_ -ne $self -and (Test-Path $_) }
 foreach ($f in $files) {
+    # Binary files (images, PDFs) are covered by gitleaks only; text patterns on raw bytes give false positives.
+    if ([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $f)) -contains 0) { continue }
     $lines = @(Get-Content -LiteralPath $f -ErrorAction SilentlyContinue)
     for ($i = 0; $i -lt $lines.Count; $i++) {
         foreach ($p in $patterns.GetEnumerator()) {

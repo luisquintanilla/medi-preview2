@@ -1,0 +1,12 @@
+{"id":"q1","question":"How much is an adult return ticket?","doc":"fares.md","must":["7.60"]}
+{"id":"q2","question":"How long can a monthly ticket be paused?","doc":"fares.md","must":["21 days"]}
+{"id":"q3","question":"When does the last H2 sailing leave Gull Island in winter?","doc":"schedule.md","must":["18:50"]}
+{"id":"q4","question":"What wind speed cancels sailings?","doc":"schedule.md","must":["45 knots"]}
+{"id":"q5","question":"Which piers are step-free?","doc":"accessibility.md","must":["Old Quay","Lantern Point","Saltmarsh"]}
+{"id":"q6","question":"Do assistance dogs need a ticket?","doc":"accessibility.md","must":["do not need a ticket"]}
+{"id":"q7","question":"What is the departures API rate limit?","doc":"api.md","must":["60 requests per minute"]}
+{"id":"q8","question":"What is the pier code for Saltmarsh?","doc":"api.md","must":["SM"]}
+{"id":"q9","question":"How long are phones kept in lost property?","doc":"lost-property.md","must":["90 days"]}
+{"id":"q10","question":"Within how many days must an incident form be filled in?","doc":"incidents.md","must":["14 days"]}
+{"id":"q11","question":"When does the express H3 morning sailing at 08:15 arrive?","doc":"schedule.md","must":["08:41"]}
+{"id":"q12","question":"Which pier has steps at low tide?","doc":"accessibility.md","must":["Gull Island"],"image":"route-map.png"}

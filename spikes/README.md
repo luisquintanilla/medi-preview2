@@ -14,6 +14,14 @@ Throwaway but real C# file-based apps (`dotnet run app.cs`). Each spike tests on
 | S6 | Hero end-to-end (validates the theme) → T | `s6-hero/` |
 | S8 | Content-fidelity audit | `s8-fidelity/` |
 
+## Running a spike
+
+```powershell
+./run.ps1 s1-readerless/faults.cs -Variant v7488   # v0 | port | v7488 | v7454 | v7904
+```
+
+Variants other than `v0` (the published Preview 1) must first be packed into the git-ignored `feed/` by [s0-harness/pack.ps1](s0-harness/pack.ps1). See [s0-harness/RESULT.md](s0-harness/RESULT.md). Model settings come from `SPIKE_ENDPOINT`, `SPIKE_API_KEY`, `SPIKE_EMBED_MODEL`, `SPIKE_CHAT_MODEL` and `SPIKE_VISION_MODEL`. The defaults target a local Ollama server.
+
 ## Rules
 
 - **Credentials:** read only from environment variables or `dotnet user-secrets`. Code may contain variable *names*, never values. Never commit `.env` files or secrets.
