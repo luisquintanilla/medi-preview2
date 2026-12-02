@@ -11,13 +11,13 @@ This repo holds the plan, the decision records, the spike evidence and the conte
 | | |
 |---|---|
 | **Target** | dotnet/extensions monthly release, January 2027. This is a goal, not a commitment. |
-| **Current stage** | **0. Home**: repo set up |
-| **Next checkpoint** | Owner reviews the sensitivity report, then the repo becomes public |
+| **Current stage** | **1. Evidence**: not started yet |
+| **Next checkpoint** | Stage 1: spike evidence feeds decisions A1–A5 and the theme wording |
 | **Owner** | Repo owner |
 
 | Stage | Scope | Status |
 |---|---|---|
-| 0. Home | This repo, issue tracker, sensitivity gate | In progress |
+| 0. Home | This repo, issue tracker, sensitivity gate | Done |
 | 1. Evidence | Spikes S7, S0, S1–S8 → decision records A1–A5 and theme wording | Not started |
 | 2. Engineering | PRs in dotnet/extensions (Phases B–D1) | Not started |
 | 3. Content | Docs, samples, blog and release-notes drafts (Phases E–G) | Not started |
