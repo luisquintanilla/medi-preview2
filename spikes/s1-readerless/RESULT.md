@@ -52,18 +52,18 @@ All readerless variants produced 20/20 documents, 60 records and clean `Document
 - **dotnet/extensions#7488 gap**: `ProcessAsync(IngestionDocument)` has no try/catch, so a failure produces no error activity status and no log. Telemetry for the readerless path is silently weaker than for the file path. v7904 traces, logs and rethrows.
 - **Partial writes (all variants)**: `VectorStoreWriter` upserts each batch as it fills. A document that fails after the first batch leaves orphan chunks until it is re-ingested. Re-ingesting cleans up correctly (6 records, the same as a healthy document). Docs must state this. Writer-level atomicity is a post-Preview-2 option (S4).
 
-### 3. Chunk metadata with the default record type
+### 3. Chunk metadata with the default writer
 
 All variants fail 2/2:
 
 > `NotSupportedException: Metadata key 'summary' is not supported. Override SetMetadata in a derived class to handle metadata.`
 
-- `IngestionChunkVectorRecord.SetMetadata` throws by default.
-- Every built-in enricher (summary, keywords, sentiment, classification) writes chunk metadata, so **the hero path "add an enricher, write to a vector store" fails out of the box** unless the user defines a derived record type.
+- `VectorStoreWriter<TRecord>.SetMetadata` (protected virtual) throws by default.
+- Every built-in enricher (summary, keywords, sentiment, classification) writes chunk metadata, so **the hero path "add an enricher, write to a vector store" fails out of the box** unless the user subclasses the writer (and usually the record type) to map each key.
 - This is a **ship blocker for the hero sample** (tracked for S6). Options:
   - a metadata-bag property on the default record (for example JSON);
   - default to ignoring unknown keys plus logging a warning;
-  - make the sample define a record type. This is the worst option for a first-run experience.
+  - make the sample subclass the writer and record. This is the worst option for a first-run experience.
 
 ### 4. Cancellation (token cancelled while ticket-0005 is processed, 20 docs)
 
