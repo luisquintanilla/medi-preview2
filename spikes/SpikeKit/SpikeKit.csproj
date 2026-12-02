@@ -14,5 +14,6 @@
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
     <PackageReference Include="CommunityToolkit.VectorData.InMemory" Version="1.0.1" />
     <PackageReference Include="CommunityToolkit.VectorData.SqliteVec" Version="1.0.1-preview" />
+    <PackageReference Include="CommunityToolkit.VectorData.Qdrant" Version="1.0.1" />
   </ItemGroup>
 </Project>

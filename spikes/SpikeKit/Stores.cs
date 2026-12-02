@@ -1,4 +1,5 @@
 using CommunityToolkit.VectorData.InMemory;
+using CommunityToolkit.VectorData.Qdrant;
 using CommunityToolkit.VectorData.SqliteVec;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.VectorData;
@@ -17,10 +18,15 @@ public static class Stores
         return new SqliteVectorStore($"Data Source={path};Pooling=false", new() { EmbeddingGenerator = generator });
     }
 
+    /// <summary>Local Qdrant on localhost:6334 (gRPC); set SPIKE_QDRANT=1 when one is running.</summary>
+    public static VectorStore Qdrant(IEmbeddingGenerator? generator) =>
+        new QdrantVectorStore(new global::Qdrant.Client.QdrantClient("localhost"), ownsClient: true, new() { EmbeddingGenerator = generator });
+
     public static VectorStore Create(string kind, IEmbeddingGenerator? generator) => kind switch
     {
         "inmemory" => InMemory(generator),
         "sqlite" => Sqlite(generator),
+        "qdrant" => Qdrant(generator),
         _ => throw new NotSupportedException($"Store '{kind}' is not available in this environment."),
     };
 }

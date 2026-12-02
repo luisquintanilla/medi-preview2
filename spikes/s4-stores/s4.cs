@@ -28,7 +28,7 @@ string work = Path.Combine(Path.GetTempPath(), $"s4-{Guid.NewGuid():N}");
 
 try
 {
-    foreach (string kind in new[] { "inmemory", "sqlite" })
+    foreach (string kind in Environment.GetEnvironmentVariable("SPIKE_QDRANT") == "1" ? new[] { "inmemory", "sqlite", "qdrant" } : new[] { "inmemory", "sqlite" })
     {
         report.Line($"## Store: {kind}");
         await RunStore(kind);

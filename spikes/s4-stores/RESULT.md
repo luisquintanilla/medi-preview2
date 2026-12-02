@@ -1,6 +1,6 @@
 # S4 keys and re-ingestion: result
 
-Status: **done for InMemory and SQLite-vec**. Qdrant, pgvector and Azure AI Search are **not tested**, because this environment has no containers or cloud credentials. Raw output is in [`results.md`](results.md); the spike is [`s4.cs`](s4.cs).
+Status: **done for InMemory, SQLite-vec and Qdrant** (local Qdrant 1.20.3 server, `CommunityToolkit.VectorData.Qdrant` 1.0.1). pgvector and Azure AI Search are **not tested**: this environment has no Postgres and no cloud credentials. Raw output is in [`results.md`](results.md); the spike is [`s4.cs`](s4.cs).
 
 ## Question
 
@@ -25,17 +25,17 @@ The results are identical on `port` and dotnet/extensions#7904. v7904 adds a `Cr
 
 ## Evidence
 
-The corpus has 6 Markdown docs split into 16 chunks (`HeaderChunker`, 200 tokens), written with `VectorStoreWriter` default options (`IncrementalIngestion = true`). Both stores gave the same numbers.
+The corpus has 6 Markdown docs split into 16 chunks (`HeaderChunker`, 200 tokens), written with `VectorStoreWriter` default options (`IncrementalIngestion = true`). All three stores gave the same numbers.
 
-| Scenario | InMemory | SQLite-vec |
-|---|---|---|
-| Ingest twice, unchanged: records after 1st / after 2nd | 16 / 16 | 16 / 16 |
-| Edit a doc (drop an appendix), re-ingest: chunks with the removed text | 1 → 0 | 1 → 0 |
-| Empty file, re-ingest: records for that doc (expected 0) | 5 → **5** (reader throws) | 5 → **5** |
-| Content-free doc (`<!-- comment -->` only), re-ingest: result / records (expected 0) | **succeeded** / **5** | **succeeded** / **5** |
-| Delete a source file, re-ingest the folder: stale records | **5** | **5** |
-| Same files from a second folder: records before → after | 11 → **22** | 11 → **22** |
-| Same, with a relative-id reader wrapper | 11 → 11 | 11 → 11 |
+| Scenario | InMemory | SQLite-vec | Qdrant |
+|---|---|---|---|
+| Ingest twice, unchanged: records after 1st / after 2nd | 16 / 16 | 16 / 16 | 16 / 16 |
+| Edit a doc (drop an appendix), re-ingest: chunks with the removed text | 1 → 0 | 1 → 0 | 1 → 0 |
+| Empty file, re-ingest: records for that doc (expected 0) | 5 → **5** (reader throws) | 5 → **5** | 5 → **5** |
+| Content-free doc (`<!-- comment -->` only), re-ingest: result / records (expected 0) | **succeeded** / **5** | **succeeded** / **5** | **succeeded** / **5** |
+| Delete a source file, re-ingest the folder: stale records | **5** | **5** | **5** |
+| Same files from a second folder: records before → after | 11 → **22** | 11 → **22** | 11 → **22** |
+| Same, with a relative-id reader wrapper | 11 → 11 | 11 → 11 | 11 → 11 |
 
 ### Root causes (from source)
 
@@ -72,7 +72,7 @@ The corpus has 6 Markdown docs split into 16 chunks (`HeaderChunker`, 200 tokens
 | InMemory | works | this spike |
 | SQLite-vec | works | this spike |
 | Azure AI Search | write works per dotnet/extensions#7789, but the template's DI registration only offers `string` keys; dotnet/extensions#7789 (open, targets `main`) switches the template's read side to `string` | PR description; not run here |
-| Qdrant | untested | needs a container |
+| Qdrant | works | this spike (local server, gRPC) |
 | pgvector | untested | needs a container |
 
 ## Recommendation for A4
@@ -81,7 +81,7 @@ The corpus has 6 Markdown docs split into 16 chunks (`HeaderChunker`, 200 tokens
    - fix findings 1 and 2, with tests;
    - make default file ids stable (relative to the ingested directory) or add an identifier option, then update samples (finding 3).
 2. **Preview 2 should-fix**: add `DeleteAsync(documentId)` on `VectorStoreWriter` (finding 4). Without it, the "keep your index in sync" story in docs is a code snippet against the raw collection.
-3. **Template keys**: keep Guid auto keys and land dotnet/extensions#7789 for Azure AI Search. Run Qdrant and pgvector when containers are available. That's the remaining open item on this issue.
+3. **Template keys**: keep Guid auto keys and land dotnet/extensions#7789 for Azure AI Search. Qdrant is verified. pgvector and Azure AI Search remain unverified; run them when Postgres or credentials are available.
 4. **Docs (E3)** must cover:
    - re-ingest semantics (replace by `DocumentId`);
    - orphan chunks on partial failure (S1);
@@ -91,6 +91,7 @@ The corpus has 6 Markdown docs split into 16 chunks (`HeaderChunker`, 200 tokens
 
 ## Limits
 
-- Two embedded stores only; findings 1 to 4 are store-independent (they come from writer and reader logic), but key behavior on the server stores is unverified.
+- Two embedded stores and one server store (Qdrant). Findings 1 to 4 reproduce identically on all three, which confirms they come from writer and reader logic. pgvector and Azure AI Search key behavior is unverified.
+- To include Qdrant, start a local server on port 6334 and set `SPIKE_QDRANT=1`.
 - Hash embeddings; no retrieval-quality claims.
 - Rerun with `.\run.ps1 s4-stores\s4.cs -Variant port` (or `v7904`).
