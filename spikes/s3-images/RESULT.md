@@ -38,7 +38,8 @@ Body recall is identical on every projection. The miss is q2, the nested-list lo
    - With 2 images it describes only the first.
    - The count check fails, and the result is dropped with only a log entry, so the pipeline reports success with zero captions.
    - This happened at both `BatchSize` 20 and 1.
-   - Larger hosted models may comply; that half needs cloud credentials (S6 cloud).
+   - **Hosted models comply.** The same probe against Azure OpenAI `gpt-4.1-mini` and `gpt-4.1` returned exactly one caption per image, with 1 and with 2 images. So the dropped captions are a small-local-VLM problem.
+   - The hosted captions back finding 1: `gpt-4.1-mini`'s caption of the facilities table again left out the kiosk names, while `gpt-4.1`'s reproduced the whole table. Caption quality depends on the model, so P1 (keep the OCR too) is still needed.
    - Either way, the failure mode is silent, which conflicts with "nothing silently dropped".
 3. **Duplication is real but harmless here.** 95.5% of the route map's OCR words already appear in the body text. P1 adds them to the same chunk, which caused the two small rank shifts above and no recall loss.
 
@@ -58,6 +59,5 @@ The plan's rule: maximize figure-OCR recall with no more than a 2-point body-rec
 - Add a unit case: a model returning N≠1 strings for one image must not be silently accepted as zero captions.
 
 **Caveats:**
-- The sample is small: 2 synthetic images, 5 figure questions, one 3B VLM.
-- OCR came from a VLM prompt, not a dedicated OCR provider. Document Intelligence and PdfPig weren't available locally, and neither was a scanned PDF.
-- Rerun with a hosted vision model and a real OCR provider when credentials exist.
+- The sample is small: 2 synthetic images, 5 figure questions. The P0 to P4 scoring used one 3B VLM; the hosted models ran only the enricher probe.
+- OCR came from a VLM prompt, not a dedicated OCR provider. S6 later showed Document Intelligence returns exact text with regions on the PDF, but the P0 to P4 scoring was not rerun with it.

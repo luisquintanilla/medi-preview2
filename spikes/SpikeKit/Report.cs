@@ -44,6 +44,7 @@ public sealed class Report(string title)
         new(@"(?i)\bsk-[A-Za-z0-9_\-]{8,}"),
         new(@"(?i)([?&]sig=)[^&\s]+"),
         new(@"(?i)https?://[a-z0-9\-]+\.(openai\.azure\.com|cognitiveservices\.azure\.com|search\.windows\.net|services\.ai\.azure\.com)\S*"),
+        new(@"(?i)\b[a-z0-9\-]+\.(openai\.azure\.com|cognitiveservices\.azure\.com|search\.windows\.net|services\.ai\.azure\.com|postgres\.database\.azure\.com)\b"),
         new(@"(?i)[A-Z]:\\Users\\[^\\\s]+"),
         new(@"(?i)/(home|Users)/[^/\s]+"),
     ];

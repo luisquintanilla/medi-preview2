@@ -72,7 +72,8 @@ var report = new Report($"S6 hero end-to-end: {variant}")
     .Line($"Binary compatibility: toolkit providers compiled against {ctkRef.Name} {ctkRef.Version}; loaded {abstractions.Name} {abstractions.Version} from {variant}.")
     .Line("");
 
-// Cloud providers: construct only.
+// Cloud providers: construct only, unless SPIKE_CLOUD=1 (Entra ID via the Azure CLI identity; endpoints from env, see spikes/local/azure.env).
+bool cloud = Environment.GetEnvironmentVariable("SPIKE_CLOUD") == "1";
 var construct = new List<object?[]>();
 foreach (string name in new[] { "document-intelligence", "content-understanding", "mistral" })
 {
@@ -80,7 +81,7 @@ foreach (string name in new[] { "document-intelligence", "content-understanding"
     {
         var client = Provider(name);
         _ = new DocumentExtractionReader(client);
-        construct.Add([name, client.GetType().Name, "constructed; reader accepts it", "needs credentials to run"]);
+        construct.Add([name, client.GetType().Name, "constructed; reader accepts it", cloud ? "ran (Entra ID), see runs below" : "needs credentials to run"]);
     }
     catch (Exception ex)
     {
@@ -100,6 +101,19 @@ var runs = new (string Name, string Provider, string Chunker, string Label, File
     ("vlm", "vlm", "header", $"VLM ({Models.VisionModel}) on page images + HeaderChunker", pageImages),
     ("vlm-structured", "vlm-structured", "header", $"VLM ({Models.VisionModel}, structured output) on page images", pageImages),
 };
+if (cloud)
+{
+    runs =
+    [
+        .. runs,
+        ("di", "document-intelligence", "header", "Azure Document Intelligence (prebuilt-layout) + HeaderChunker", [pdf]),
+        ("di-section", "document-intelligence", "section", "Azure Document Intelligence (prebuilt-layout) + SectionChunker", [pdf]),
+        ("cu", "content-understanding", "header", "Azure Content Understanding (prebuilt-document) + HeaderChunker", [pdf]),
+        ("cu-section", "content-understanding", "section", "Azure Content Understanding (prebuilt-document) + SectionChunker", [pdf]),
+        ("mistral", "mistral", "header", "Mistral OCR (Foundry) + HeaderChunker", [pdf]),
+        ("mistral-section", "mistral", "section", "Mistral OCR (Foundry) + SectionChunker", [pdf]),
+    ];
+}
 
 var summary = new List<object?[]>();
 var details = new StringBuilder();
@@ -146,7 +160,10 @@ foreach (var (name, provider, chunkerKind, label, files) in runs)
         if (region is not null) located++;
         if (q.Id == "q6" && region is not null)
         {
-            details.AppendLine($"q6 answer block on p.{region.P}, box [{string.Join(", ", region.B)}]: `{Highlight(region, $"highlight-{name}.png")}`.").AppendLine();
+            bool localGeometry = !runs.Any(r => r.Name == name && r.Provider is "document-intelligence" or "content-understanding" or "mistral");
+            details.AppendLine(localGeometry
+                ? $"q6 answer block on p.{region.P}, box [{string.Join(", ", region.B)}]: `{Highlight(region, $"highlight-{name}.png")}`."
+                : $"q6 answer block on p.{region.P}, box [{string.Join(", ", region.B)}] (provider units; not rendered).").AppendLine();
         }
 
         string sources = string.Join("\n\n", hits.Select(h => $"{Label(h)} {Text(h)}"));
@@ -180,14 +197,14 @@ report.Table(["Run", "Ingest", "Records", "Page on record", "Spans pages", "Regi
     .Line("First page right = the first satisfying hit's first persisted page (or, when the record has none, the page parsed from the image file name, which is application knowledge, not provider output).")
     .Line("Block located = that hit has a persisted region on the right page whose text contains the answer, so the UI can highlight it.")
     .Line("")
-    .Line("## Cloud providers (construct only)")
+    .Line(cloud ? "## Cloud providers" : "## Cloud providers (construct only)")
     .Line("")
     .Table(["Provider", "Type", "Result", "Run"], construct)
     .Line("")
     .Line("## Per question")
     .Line("")
     .Line(details.ToString().TrimEnd());
-string resultsPath = Path.Combine(here, $"results-{variant}.md");
+string resultsPath = Path.Combine(here, cloud ? $"results-{variant}-cloud.md" : $"results-{variant}.md");
 File.Delete(resultsPath);
 report.Write(resultsPath);
 cache.Save();
@@ -201,11 +218,16 @@ DocumentExtractionClient Provider(string name) => name switch
     "docstrum-roles" => new PdfPigDocumentExtractionClient(DocstrumBoundingBoxes.Instance, roleResolver: FontRole),
     "vlm" => new VisionLanguageModelDocumentExtractionClient(vision),
     "vlm-structured" => new VisionLanguageModelDocumentExtractionClient(vision, new() { UseStructuredOutput = true }),
-    "document-intelligence" => new DocumentIntelligenceExtractionClient(new Uri("https://example.invalid/"), new StubCredential()),
-    "content-understanding" => new ContentUnderstandingExtractionClient(new Uri("https://example.invalid/"), new StubCredential()),
-    "mistral" => new MistralDocumentExtractionClient(new Uri("https://example.invalid/"), new StubCredential()),
+    "document-intelligence" => new DocumentIntelligenceExtractionClient(CloudUri("AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT"), CloudCredential()),
+    "content-understanding" => new ContentUnderstandingExtractionClient(CloudUri("AZURE_CONTENT_UNDERSTANDING_ENDPOINT"), CloudCredential()),
+    "mistral" => new MistralDocumentExtractionClient(CloudUri("AZURE_MISTRAL_OCR_URI"), CloudCredential(),
+        Environment.GetEnvironmentVariable("AZURE_MISTRAL_OCR_MODEL") ?? "mistral-ocr-4-0"),
     _ => throw new ArgumentOutOfRangeException(nameof(name)),
 };
+
+Uri CloudUri(string env) => cloud ? new Uri(Environment.GetEnvironmentVariable(env) ?? throw new InvalidOperationException($"Set {env}.")) : new Uri("https://example.invalid/");
+
+TokenCredential CloudCredential() => cloud ? Models.Credential : new StubCredential();
 
 string Highlight(Region region, string fileName)
 {
@@ -273,7 +295,9 @@ sealed class CitedWriter(VectorStoreCollection<Guid, CitedRecord> collection) : 
     protected override CitedRecord CreateRecord(IngestionChunk chunk)
     {
         var record = base.CreateRecord(chunk);
-        var elements = chunk.SourceElements.SelectMany(Flatten).ToList();
+        // SourceElements also carries context containers (heading context, enclosing sections); expanding a section
+        // would pull in every page it spans, so only the leaf elements the chunk actually contains are used.
+        var elements = chunk.SourceElements.Where(e => e is not ExtractionDocumentSection).ToList();
         var pages = elements.SelectMany(e => e.Sources).Select(s => s.Page.PageNumber).OfType<int>().Distinct().Order().ToList();
         record.Page = pages.Count > 0 ? pages[0] : null;
         record.Pages = pages.Count > 0 ? string.Join(",", pages) : null;
@@ -287,9 +311,6 @@ sealed class CitedWriter(VectorStoreCollection<Guid, CitedRecord> collection) : 
         record.Regions = regions.Count > 0 ? JsonSerializer.Serialize(regions) : null;
         return record;
     }
-
-    static IEnumerable<ExtractionDocumentElement> Flatten(ExtractionDocumentElement e) =>
-        e is ExtractionDocumentSection s ? s.Elements.SelectMany(Flatten).Prepend(e) : [e];
 }
 
 sealed class PrefixEmbedder(IEmbeddingGenerator<string, Embedding<float>> inner, string prefix)

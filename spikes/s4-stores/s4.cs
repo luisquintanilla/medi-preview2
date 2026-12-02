@@ -26,12 +26,22 @@ var tokenizer = TiktokenTokenizer.CreateForModel("gpt-4o");
 var report = new Report($"S4 variant `{variant}`");
 string work = Path.Combine(Path.GetTempPath(), $"s4-{Guid.NewGuid():N}");
 
+string currentKind = "";
 try
 {
-    foreach (string kind in Environment.GetEnvironmentVariable("SPIKE_QDRANT") == "1" ? new[] { "inmemory", "sqlite", "qdrant" } : new[] { "inmemory", "sqlite" })
+    string[] kinds = Environment.GetEnvironmentVariable("SPIKE_STORES") is { Length: > 0 } s
+        ? s.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        : Environment.GetEnvironmentVariable("SPIKE_QDRANT") == "1" ? new[] { "inmemory", "sqlite", "qdrant" } : new[] { "inmemory", "sqlite" };
+    foreach (string kind in kinds)
     {
+        currentKind = kind;
         report.Line($"## Store: {kind}");
-        await RunStore(kind);
+        await RunStore<IngestionChunkVectorRecord>(kind);
+        if (kind == "azure-ai-search")
+        {
+            report.Line($"## Store: {kind}, workaround record (DocumentId IsIndexed, Content/Embedding JsonIgnore)");
+            await RunStore<IndexedRecord>(kind);
+        }
     }
 }
 finally
@@ -42,13 +52,14 @@ finally
 report.Write(Path.Combine(here, "results.md"));
 Console.WriteLine($"S4 {variant}: done");
 
-async Task RunStore(string kind)
+async Task RunStore<TRecord>(string kind) where TRecord : IngestionChunkVectorRecord, new()
 {
-    string dirA = Copy(corpus, Path.Combine(work, kind, "a"));
+    string dirA = Copy(corpus, Path.Combine(work, kind + typeof(TRecord).Name, "a"));
     var counting = new CountingEmbeddingGenerator<string>(new HashEmbedder(256));
     var store = Stores.Create(kind, new ContentEmbedder(counting));
-    var coll = store.GetIngestionRecordCollection($"s4{kind}", 256);
-    var writer = new VectorStoreWriter<IngestionChunkVectorRecord>(coll);
+    var coll = store.GetIngestionRecordCollection<TRecord>($"s4{kind}", 256);
+    await coll.EnsureCollectionDeletedAsync(); // remote stores keep data between runs
+    var writer = new VectorStoreWriter<TRecord>(coll);
     var chunker = new HeaderChunker(new IngestionChunkerOptions(tokenizer) { MaxTokensPerChunk = 200, OverlapTokens = 0 });
     using var pipeline = new IngestionPipeline(new MarkdownReader(), chunker, writer);
 
@@ -57,7 +68,8 @@ async Task RunStore(string kind)
         int ok = 0, failed = 0; string? err = null;
         await foreach (var r in pipeline.ProcessAsync(files))
         {
-            if (r.Succeeded) ok++; else { failed++; err ??= $"{r.Exception!.GetType().Name}: {r.Exception.Message}"; }
+            // First line only: service errors append response headers and request ids.
+            if (r.Succeeded) ok++; else { failed++; err ??= string.Join(" -> ", Chain(r.Exception!).Select(e => $"{e.GetType().Name}: {e.Message.Split('\n')[0].Trim()}")); }
         }
         return (ok, failed, err);
     }
@@ -76,6 +88,14 @@ async Task RunStore(string kind)
         [[first.ok + first.failed, first.failed + second.failed, snap1.Count, snap2.Count, snap2.Select(r => r.DocumentId).Distinct().Count(),
           snap1.Select(r => r.Key).Intersect(snap2.Select(r => r.Key)).Count(), $"{reembedded} of {snap1.Count}"]]);
     if (first.error is not null) report.Line($"First error: {first.error}");
+    if (snap2.Count == 0) { report.Line("No records visible after ingest; stopping this store."); return; }
+
+    // Vector search sanity check: query with a stored chunk's own text (hash embeddings), expect that chunk first.
+    var probe = snap2.First(r => r.Content is TextContent);
+    string probeText = ((TextContent)probe.Content!).Text;
+    var top = new List<VectorSearchResult<TRecord>>();
+    await foreach (var hit in coll.SearchAsync<AIContent>(new TextContent(probeText), 1)) top.Add(hit);
+    report.Line($"Vector search with a stored chunk's text: top hit is that chunk: {top.Count == 1 && top[0].Record.Key == probe.Key}; content round-trips: {(top.FirstOrDefault()?.Record.Content as TextContent)?.Text == probeText}.");
     string sampleId = snap2.First().DocumentId;
     report.Line($"Default DocumentId is an absolute path: {Path.IsPathRooted(sampleId)} (for example `{sampleId.Replace(work, "<temp>")}`).");
 
@@ -123,7 +143,7 @@ async Task RunStore(string kind)
     report.Table(["stale records after folder re-ingest", "after manual purge (GetAsync by DocumentId, DeleteAsync)"], [[stale, afterPurge]]);
 
     // 5. Same files, different folder (moved repo, other machine, container path).
-    string dirB = Copy(dirA, Path.Combine(work, kind, "b"));
+    string dirB = Copy(dirA, Path.Combine(work, kind + typeof(TRecord).Name, "b"));
     int beforeMove = (await Snapshot(coll)).Count;
     await Ingest(Files(dirB));
     var snap5 = await Snapshot(coll);
@@ -131,11 +151,12 @@ async Task RunStore(string kind)
     report.Table(["records before", "records after", "distinct DocumentIds"], [[beforeMove, snap5.Count, snap5.Select(r => r.DocumentId).Distinct().Count()]]);
 
     // 6. Workaround: a reader wrapper that uses a stable relative identifier.
-    var coll6 = store.GetIngestionRecordCollection($"s4{kind}rel", 256);
-    using var relPipeline = new IngestionPipeline(new RelativeIdReader(new MarkdownReader(), dirA), chunker, new VectorStoreWriter<IngestionChunkVectorRecord>(coll6));
+    var coll6 = store.GetIngestionRecordCollection<TRecord>($"s4{kind}rel", 256);
+    await coll6.EnsureCollectionDeletedAsync();
+    using var relPipeline = new IngestionPipeline(new RelativeIdReader(new MarkdownReader(), dirA), chunker, new VectorStoreWriter<TRecord>(coll6));
     await foreach (var _ in relPipeline.ProcessAsync(Files(dirA))) { }
     int relBefore = (await Snapshot(coll6)).Count;
-    using var relPipelineB = new IngestionPipeline(new RelativeIdReader(new MarkdownReader(), dirB), chunker, new VectorStoreWriter<IngestionChunkVectorRecord>(coll6));
+    using var relPipelineB = new IngestionPipeline(new RelativeIdReader(new MarkdownReader(), dirB), chunker, new VectorStoreWriter<TRecord>(coll6));
     await foreach (var _ in relPipelineB.ProcessAsync(Files(dirB))) { }
     var snap6 = await Snapshot(coll6);
     report.Line("### 6. Workaround: relative DocumentId via a reader wrapper, then ingest from the other folder");
@@ -143,11 +164,18 @@ async Task RunStore(string kind)
     report.Line("");
 }
 
-static async Task<List<IngestionChunkVectorRecord>> Snapshot(VectorStoreCollection<Guid, IngestionChunkVectorRecord> coll)
+async Task<List<TRecord>> Snapshot<TRecord>(VectorStoreCollection<Guid, TRecord> coll) where TRecord : IngestionChunkVectorRecord
 {
-    var list = new List<IngestionChunkVectorRecord>();
-    await foreach (var r in coll.GetAsync(_ => true, top: 100_000)) list.Add(r);
+    // Azure AI Search is near-real-time: writes become visible to queries after a short delay.
+    if (currentKind == "azure-ai-search") await Task.Delay(TimeSpan.FromSeconds(3));
+    var list = new List<TRecord>();
+    await foreach (var r in coll.GetAsync(_ => true, top: currentKind == "azure-ai-search" ? 1000 : 100_000)) list.Add(r);
     return list;
+}
+
+static IEnumerable<Exception> Chain(Exception e)
+{
+    for (Exception? x = e; x is not null; x = x.InnerException) yield return x;
 }
 
 static string Text(IngestionChunkVectorRecord r) => (r.Content as TextContent)?.Text ?? r.Content?.ToString() ?? "";
@@ -170,4 +198,20 @@ sealed class RelativeIdReader(IngestionDocumentReader inner, string root) : Inge
 
     public override Task<IngestionDocument> ReadAsync(Stream source, string identifier, string mediaType, CancellationToken cancellationToken = default)
         => inner.ReadAsync(source, identifier, mediaType, cancellationToken);
+}
+
+// Workaround for stores that only filter on indexed fields (Azure AI Search): the writer filters by DocumentId
+// to replace a document's previous chunks, but the default record does not mark DocumentId as indexed.
+sealed class IndexedRecord : IngestionChunkVectorRecord
+{
+    [VectorStoreData(IsIndexed = true)]
+    public override string DocumentId { get; set; } = string.Empty;
+
+    // The Azure AI Search connector serializes the whole record with System.Text.Json, so the
+    // unmapped convenience properties must be hidden or the upsert is rejected.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public override Microsoft.Extensions.AI.AIContent? Content { get => base.Content; set => base.Content = value; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public override Microsoft.Extensions.AI.AIContent? Embedding => base.Embedding;
 }

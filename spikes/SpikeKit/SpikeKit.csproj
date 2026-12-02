@@ -15,5 +15,8 @@
     <PackageReference Include="CommunityToolkit.VectorData.InMemory" Version="1.0.1" />
     <PackageReference Include="CommunityToolkit.VectorData.SqliteVec" Version="1.0.1-preview" />
     <PackageReference Include="CommunityToolkit.VectorData.Qdrant" Version="1.0.1" />
+    <PackageReference Include="CommunityToolkit.VectorData.AzureAISearch" Version="1.0.1" />
+    <PackageReference Include="CommunityToolkit.VectorData.PgVector" Version="1.0.2" />
+    <PackageReference Include="Azure.Identity" Version="1.21.0" />
   </ItemGroup>
 </Project>

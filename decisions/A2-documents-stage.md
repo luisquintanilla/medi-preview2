@@ -33,3 +33,4 @@ Spike S2, [RESULT.md](../spikes/s2-surface/RESULT.md). Consumers compiled with d
 
 - Under Va, the docs for custom readers, chunkers and enrichers show `<NoWarn>$(NoWarn);EXTEXP0019</NoWarn>` with a one-line reason. The migration guide says Preview 1 extensibility code needs both the rename and the suppression.
 - Code-complete date gates the Va/Vb choice; the C2 PR is written so the stage flip is a one-line change.
+- **From S6 (cloud run):** `chunk.SourceElements` mixes the leaf elements whose text is in the chunk with context elements (heading context, enclosing sections). Document Intelligence's document-level section spans every page, so citing from all sources reports pages 1 to 6. API review should consider separating content sources from context sources. At minimum, docs and the F1 sample cite from leaf elements only. Region units also differ by provider (inches vs PDF points), so document or normalize them.

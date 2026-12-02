@@ -61,7 +61,7 @@ report.Line("").Line("## OverlapTokens (dotnet/extensions#7825)").Line("");
 report.Line($"- HeaderChunker: {await Overlap(useHeader: true)}");
 report.Line($"- DocumentTokenChunker: {await Overlap(useHeader: false)}");
 
-if (Environment.GetEnvironmentVariable("SPIKE_OLLAMA") == "1")
+if (Environment.GetEnvironmentVariable("SPIKE_OLLAMA") == "1" || Environment.GetEnvironmentVariable("SPIKE_ENDPOINT") is { Length: > 0 })
 {
     report.Line("").Line("## SemanticSimilarityChunker context length (dotnet/extensions#7297)").Line("");
     report.Line($"- {await SemanticLongParagraph()}");

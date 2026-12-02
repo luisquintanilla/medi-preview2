@@ -4,9 +4,9 @@
 
 ## Verdict
 
-**Go, with narrowed wording.** The promise holds end to end on a native PDF: one line picks the provider, every chunk carries its page and the regions it came from, and the answer cites the right page with a highlight drawn from the stored region. Hitting 100% needs two non-default choices, though: PdfPig's Docstrum segmenter and `SectionChunker`. The VLM provider gives no page at all, and the cloud providers are not yet run.
+**Go, with narrowed wording.** The promise holds end to end on a native PDF: one line picks the provider, every chunk carries its page and the regions it came from, and the answer cites the right page with a highlight drawn from the stored region. Locally, hitting 100% needs two non-default choices: PdfPig's Docstrum segmenter and `SectionChunker`. **Azure Document Intelligence hits 100% on every metric with either chunker.** Mistral OCR gives pages but no regions. The Content Understanding adapter gives neither granular pages nor regions, and the VLM provider gives no page at all.
 
-Proposed claim: *"Every chunk knows where it came from: the page, and the region on that page, with providers that report layout."* Avoid "with any provider" until the cloud providers are measured and the VLM provider reports pages.
+Proposed claim: *"Every chunk knows where it came from: the page, and the region on that page, with providers that report layout (PdfPig, Azure Document Intelligence)."* Avoid "with any provider": Mistral is page-only, and the Content Understanding and VLM adapters need fixes first.
 
 ![q6 answer region highlighted on page 3](highlight-docstrum-section.png)
 
@@ -33,14 +33,22 @@ Full table and per-question answers: [results-v7904.md](results-v7904.md).
 | PdfPig Docstrum + font-size roles + HeaderChunker | 13 | 100% | 0% | 100% | 100% | 100% | 100% | 92% |
 | VLM (qwen2.5vl:3b) + HeaderChunker | 6 | **0%** | 0% | 100% | 100%² | 0% | 100% | 0% |
 | VLM structured output | **0 (6/6 failed)** | - | - | 0% | 0% | 0% | 8% | 25% |
+| **Document Intelligence + HeaderChunker** | 12 | 100% | 0% | 100% | 100% | **100%** | 100% | **100%** |
+| **Document Intelligence + SectionChunker** | 18 | 100% | 0% | 100% | 100% | **100%** | 100% | **100%** |
+| Content Understanding (either chunker) | 5 | 100% | **100%** | 100% | **17%** | **0%** | 100% | 75% |
+| Mistral OCR + HeaderChunker | 5 | 100% | 80% | 100% | 58% | 0% | 100% | 50% |
+| Mistral OCR + SectionChunker | 6 | 100% | 0% | 100% | 100% | **0%** | 100% | 100% |
+
+Cloud rows: [results-v7904-cloud.md](results-v7904-cloud.md), run with `SPIKE_CLOUD=1` against throwaway Azure resources using Entra ID (no keys). Retrieval and answers use the same local models and cache as the other rows, so only the provider changes.
 
 ¹ The "region" is the whole page (box `[72, 40, 463.3, 752.4]`), so it is not useful for highlighting. See finding 2.
 ² Taken from the image file name, which is application knowledge, not provider output.
 
 | Check (plan) | Result |
 |---|---|
-| Provider swap is one line | **Yes.** `new DocumentExtractionReader(Provider(name))`; nothing else changes. The three cloud providers construct and the reader accepts them. |
-| Per-provider page coverage | PdfPig 100%. VLM 0%. Cloud providers not measured (no credentials in this repo). |
+| Provider swap is one line | **Yes.** `new DocumentExtractionReader(Provider(name))`; nothing else changes. All three cloud providers ran this way. |
+| Per-provider page coverage | PdfPig 100%, Document Intelligence 100%, Mistral 100%, Content Understanding 100% but every chunk spans all 6 pages, VLM 0%. |
+| Per-provider regions | PdfPig (Docstrum) and Document Intelligence: answer block located 100%. Mistral, Content Understanding and VLM: none. |
 | Cited-page accuracy | 100% with Docstrum + SectionChunker. The 92% runs each have one miss (q11): retrieval returned the right page and the 7B model cited a different source. |
 | Hero fits one screen | **Yes.** `hero.cs` between the `<hero>` markers is 25 non-blank lines, including the 2 small types; store to printed answer is 14 lines. It prints `... do not need a ticket. [p.3]`. |
 | Binary compatibility | **OK.** The providers, compiled against `Microsoft.Extensions.DocumentExtraction.Abstractions` 11.0.0.0, load and run against v7904 (also 11.0.0.0). |
@@ -57,12 +65,16 @@ Full table and per-question answers: [results-v7904.md](results-v7904.md).
 7. **The CommunityToolkit DocumentExtraction packages are not on NuGet.** This contradicts plan.md. The hero depends on them, so publishing them is a **G4/F3 dependency** on the release path.
 8. **`SearchAsync(string)` fails against the ingestion record.** The record's vector input is `AIContent`, so the store's embedder is `IEmbeddingGenerator<AIContent, …>`, and a string query throws "An input of type 'string' was provided, but an incompatible embedding generator…". The hero has to write `SearchAsync(new TextContent(question), 3)`. **DX input to B/C:** accept string queries (MEVD-side), or document it.
 9. **Persisting citations is one small override.** `CreateRecord` plus `GetIngestionRecordCollection<TRecord>` with extra `[VectorStoreData]` properties works without other plumbing. Two things trip people up: the InMemory `GetAsync` throws when no record was ever written (call `EnsureCollectionExistsAsync`), and pipeline failures come back as `Succeeded = false` rather than as exceptions.
+10. **`chunk.SourceElements` mixes content with context.** In dotnet/extensions#7904, the chunker adds the heading context and the enclosing sections to a chunk's sources, next to the leaf elements whose text is in the chunk. Document Intelligence emits a document-level section with sources on all 6 pages. A first version of this spike expanded section elements into their descendants, and every Document Intelligence chunk then "spanned" pages 1 to 6 (first page right 17%). Using leaf elements only (`Where(e => e is not ExtractionDocumentSection)`) gives 100%. **Input to A2 and docs:** either expose content sources and context sources separately, or document "use leaf elements for citations" and do it in the F1 sample.
+11. **The Content Understanding adapter is coarse.** `probe-graph.cs` dumps a provider's element graph. For Content Understanding it shows the whole PDF as **one Markdown text element** sourced to pages 1 to 6 with no polygons, plus 6 empty per-page sections. Content Understanding itself returns per-page spans and layout, so this is an adapter gap. **CommunityToolkit follow-up (to file):** map pages and paragraphs (with polygons) into elements.
+12. **Mistral OCR has pages but no regions.** It is fine for page citations with `SectionChunker` (100% cited right page) but can't drive a highlight.
+13. **Region units differ by provider.** Document Intelligence polygons are in inches, PdfPig boxes are in PDF points. A highlight UI must normalize by page size. The spike skips rendering highlights for cloud runs. **Input to A2:** document the unit, or normalize in the abstraction.
 
 ## Caveats
 
 - v7904 is not the "`wt-sync` + #7963 + #7991" combination the plan named. The binary-compatibility result covers v7904 only.
 - With one corpus doc per page, page accuracy equals document accuracy. A multi-page document per topic would be a harder test.
-- The cloud providers (Document Intelligence, Content Understanding, Mistral) are construct-only. Run them when credentials are available ("try both", Wave 2).
+- The cloud providers ran on one 6-page native PDF in one region. Scanned or handwritten input, and Content Understanding analyzers other than `prebuilt-document`, are untested.
 - All models are small, local and CPU-bound. The citation misses (q11) are model errors, not ingestion errors.
 
 ## How to reproduce
@@ -73,4 +85,7 @@ Full table and per-question answers: [results-v7904.md](results-v7904.md).
 ./run.ps1 s6-hero/s6.cs -Variant v7904                  # uses cached model outputs
 $env:SPIKE_OLLAMA = "1"; ./run.ps1 s6-hero/s6.cs -Variant v7904   # regenerate cache misses
 ./run.ps1 s6-hero/hero.cs -Variant v7904                # the blog snippet
+# cloud providers: endpoints in the git-ignored local/azure.env, Entra ID via `az login`
+$env:SPIKE_CLOUD = "1"; ./run.ps1 s6-hero/s6.cs -Variant v7904
+./run.ps1 s6-hero/probe-graph.cs -Variant v7904 -- content-understanding   # or document-intelligence, mistral
 ```

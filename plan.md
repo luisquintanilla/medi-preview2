@@ -475,9 +475,9 @@ Evidence is in `spikes/*/RESULT.md`; each decision is an ADR in `decisions/`. Al
 | A1 | dotnet/extensions#7904 pipeline shape (reader constructor kept, readerless `ProcessAsync(IngestionDocument)`), landed separately from its document-model replacement. Defer `IAsyncEnumerable` input. | S1 |
 | A2 | Vb (Documents.Abstractions at `preview`) if dotnet/extensions#7963 and #7991 clear API review before code-complete, else Va with the `EXTEXP0019` suppression documented. Skip Vc. | S2 |
 | A3 | P1: emit caption + OCR. Figure-OCR recall 60% → 100%, body unchanged. P3 is a Preview 3 candidate. | S3 |
-| A4 | Blockers: zero-chunk re-ingest keeps stale chunks, empty Markdown throws, absolute-path `DocumentId`. Should-fix: `VectorStoreWriter.DeleteAsync(documentId)`. Keep Guid keys; land #7789. | S4 (InMemory, SQLite-vec, Qdrant), S8 |
+| A4 | Blockers: zero-chunk re-ingest keeps stale chunks, empty Markdown throws, absolute-path `DocumentId`, and the default record fails on Azure AI Search (`DocumentId` not indexed, a regression from #7396; unmapped `Content`/`Embedding` serialized). Should-fix: `VectorStoreWriter.DeleteAsync(documentId)`. Keep Guid keys; land #7789. | S4 (InMemory, SQLite-vec, Qdrant, pgvector, Azure AI Search), S8 |
 | A5 | L1: separate DocumentExtraction package at `dev` with MEDE0001. Revisit L2 at `preview`. | S5, S6 |
-| T | "Grounded by default." Tagline: "Every chunk knows where it came from: the page, and the region on that page, with providers that report layout." Drop "any document" and "any provider" claims. | S6 |
+| T | "Grounded by default." Tagline: "Every chunk knows where it came from: the page, and the region on that page, with providers that report layout." Drop "any document" and "any provider" claims. Document Intelligence gives 100% page and region fidelity out of the box. | S6 (local and cloud) |
 
 **Changes to the plan that follow from the evidence:**
 - **Theme (section 1):** the "Any document" pillar becomes "Bring your extractor". "Production-ready store" becomes "Predictable re-ingest and deletes" until the A4 blockers land. The hero uses PdfPig with Docstrum and `SectionChunker`.
@@ -488,9 +488,12 @@ Evidence is in `spikes/*/RESULT.md`; each decision is an ADR in `decisions/`. Al
   - `VectorStoreWriter.DeleteAsync(documentId)` (S4);
   - `OperationCanceledException` propagation and the `SetMetadata` default (S1);
   - `ImageAlternativeTextEnricher`: one image per call, and surface un-enriched images (S3);
-  - `SearchAsync(string)` against an ingestion record throws because the vector input is `AIContent`; fix the DX or document `new TextContent(query)` (S6).
+  - `SearchAsync(string)` against an ingestion record throws because the vector input is `AIContent`; fix the DX or document `new TextContent(query)` (S6);
+  - `IngestionChunkVectorRecord`: `IsIndexed = true` on `DocumentId` and `[JsonIgnore]` on `Content`/`Embedding`, with a test. Without it Azure AI Search rejects every ingest (S4). Small, separate PR; land early.
+- **Citations from `SourceElements`:** use leaf elements only; context sections (Document Intelligence's spans every page) inflate cited pages. Consider splitting content and context sources in API review; region units differ by provider (S6).
 - **MarkdownReader:** land dotnet/extensions#7994 *and* #7904's parser fixes; they fix disjoint shapes (S8). The S8 nested-list question ("21 days") is the blog's before/after.
 - **Chunkers:** no chunker is page-aware; `HeaderChunker` merges pages. Docs recommend `SectionChunker` for paged documents. `HeaderChunker` ignores `OverlapTokens` (#7825 confirmed).
 - **Samples:** guard against empty retrieval; without it the model invents citations (S6).
-- **Launch dependency (G4, F3):** publish at least one CommunityToolkit extraction provider (PdfPig) to NuGet. CommunityToolkit follow-ups: Docstrum as the PdfPig default segmenter; page numbers from the VLM provider.
-- **Still unverified (Wave 2 cloud, needs credentials):** Azure Document Intelligence, Content Understanding and Mistral end to end; hosted-model enricher behavior; pgvector and Azure AI Search keys; Azure OpenAI confirmation runs.
+- **Launch dependency (G4, F3):** publish at least one CommunityToolkit extraction provider (PdfPig) to NuGet. CommunityToolkit follow-ups: Docstrum as the PdfPig default segmenter; page numbers from the VLM provider; pages and paragraph regions from the Content Understanding adapter (today one whole-document element).
+- **Verified in the Wave 2 cloud run:** Document Intelligence 100% page and region fidelity; Mistral pages only; Content Understanding adapter coarse (S6). Hosted chat models (`gpt-4.1-mini`, `gpt-4.1`) honor the enricher's one-caption-per-image contract, and the mini caption still drops facts, so A3 P1 stands (S3). #7297 not reproduced with hosted embeddings (S8). pgvector works; Azure AI Search needs the record fix (S4).
+- **Still unverified:** Cosmos DB and Pinecone (likely hit the same `DocumentId` issue); scanned PDFs; P0 to P4 scoring with a dedicated OCR provider.

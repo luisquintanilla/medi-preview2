@@ -40,7 +40,7 @@ v7904 and p7994 fix disjoint sets. Neither alone is enough; together they cover 
 ## Chunkers
 
 - **dotnet/extensions#7825 confirmed.** `HeaderChunker` ignores `OverlapTokens` (0/7 adjacent pairs overlap at 60/20). `DocumentTokenChunker` honors it (10/10). Same on every variant.
-- **dotnet/extensions#7297 not reproduced** on Ollama's OpenAI-compatible endpoint: a 7501-token paragraph through `SemanticSimilarityChunker` succeeded (16 chunks). Silent server-side truncation was not measured; the hosted-provider half needs cloud credentials (S6 cloud).
+- **dotnet/extensions#7297 not reproduced** on Ollama's OpenAI-compatible endpoint: a 7501-token paragraph through `SemanticSimilarityChunker` succeeded (16 chunks). **Hosted, also not reproduced:** Azure OpenAI `text-embedding-3-small` and `text-embedding-3-large` both succeeded on the same paragraph (16 chunks, longest 512 tokens). Set `SPIKE_ENDPOINT` to run the probe against a hosted endpoint. Ask the issue author for a repro before spending more time on it.
 - Longest semantic chunk is 513 tokens on port/p7994 versus 512 on v7904 with `MaxTokensPerChunk=512` — a likely off-by-one that dotnet/extensions#7904 fixes.
 
 ## Not tested

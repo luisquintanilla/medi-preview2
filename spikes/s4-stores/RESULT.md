@@ -1,6 +1,6 @@
 # S4 keys and re-ingestion: result
 
-Status: **done for InMemory, SQLite-vec and Qdrant** (local Qdrant 1.20.3 server, `CommunityToolkit.VectorData.Qdrant` 1.0.1). pgvector and Azure AI Search are **not tested**: this environment has no Postgres and no cloud credentials. Raw output is in [`results.md`](results.md); the spike is [`s4.cs`](s4.cs).
+Status: **done for InMemory, SQLite-vec, Qdrant, pgvector and Azure AI Search.** Qdrant is a local 1.20.3 server (`CommunityToolkit.VectorData.Qdrant` 1.0.1). pgvector (`CommunityToolkit.VectorData.PgVector` 1.0.2) and Azure AI Search (`CommunityToolkit.VectorData.AzureAISearch` 1.0.1) are throwaway Azure resources with Entra-only auth (no keys or passwords). The cloud runs are v7904 only. Raw output is in [`results.md`](results.md); the spike is [`s4.cs`](s4.cs).
 
 ## Question
 
@@ -20,22 +20,26 @@ Can we claim "production-ready store" for Preview 2? Specifically:
 | 3 | The default `DocumentId` is the **absolute file path**. Ingesting the same files from another folder, machine or container **duplicates every chunk**, and machine paths (including user names) are persisted in the store. | **Blocker** for the "production-ready" claim; privacy concern |
 | 4 | There is **no delete-by-document API**. A deleted source leaves its chunks until user code queries by `DocumentId` and deletes the keys (5 lines, shown below). | Should-fix (API gap) |
 | 5 | Every re-ingest re-embeds every chunk (16 of 16) and issues new keys (0 of 16 kept). | Post-Preview-2 (cost); docs must say "cite by `DocumentId`, not `Key`" |
-
+| 6 | **Azure AI Search rejects every ingest with the default record**: `'DocumentId' is not a filterable field`. `IngestionChunkVectorRecord.DocumentId` is not `IsIndexed`, but the writer filters on it to replace a document's chunks. | **Blocker** (regression from Preview 1) |
+| 7 | With `DocumentId` indexed, Azure AI Search then rejects the upsert: `Cannot find nested property 'Content'`. The record's unmapped `Content` and `Embedding` properties are serialized and sent. | **Blocker** (same fix PR) |
 The results are identical on `port` and dotnet/extensions#7904. v7904 adds a `CreateRecord` virtual to the writer but doesn't change lifecycle behavior. The readerless PRs (dotnet/extensions#7488, dotnet/extensions#7454) don't touch the writer.
 
 ## Evidence
 
-The corpus has 6 Markdown docs split into 16 chunks (`HeaderChunker`, 200 tokens), written with `VectorStoreWriter` default options (`IncrementalIngestion = true`). All three stores gave the same numbers.
+The corpus has 6 Markdown docs split into 16 chunks (`HeaderChunker`, 200 tokens), written with `VectorStoreWriter` default options (`IncrementalIngestion = true`). Every store that accepts the default record gave the same numbers. Azure AI Search accepts only the workaround record (findings 6 and 7), and with it the numbers match too.
 
-| Scenario | InMemory | SQLite-vec | Qdrant |
-|---|---|---|---|
-| Ingest twice, unchanged: records after 1st / after 2nd | 16 / 16 | 16 / 16 | 16 / 16 |
-| Edit a doc (drop an appendix), re-ingest: chunks with the removed text | 1 → 0 | 1 → 0 | 1 → 0 |
-| Empty file, re-ingest: records for that doc (expected 0) | 5 → **5** (reader throws) | 5 → **5** | 5 → **5** |
-| Content-free doc (`<!-- comment -->` only), re-ingest: result / records (expected 0) | **succeeded** / **5** | **succeeded** / **5** | **succeeded** / **5** |
-| Delete a source file, re-ingest the folder: stale records | **5** | **5** | **5** |
-| Same files from a second folder: records before → after | 11 → **22** | 11 → **22** | 11 → **22** |
-| Same, with a relative-id reader wrapper | 11 → 11 | 11 → 11 | 11 → 11 |
+| Scenario | InMemory | SQLite-vec | Qdrant | pgvector | Azure AI Search, default record | Azure AI Search, workaround record |
+|---|---|---|---|---|---|---|
+| Ingest twice, unchanged: records after 1st / after 2nd | 16 / 16 | 16 / 16 | 16 / 16 | 16 / 16 | **0 / 0 (all 12 ingests fail)** | 16 / 16 |
+| Vector search with a stored chunk's text returns that chunk, and content round-trips | yes | yes | not rerun | yes | - | yes |
+| Edit a doc (drop an appendix), re-ingest: chunks with the removed text | 1 → 0 | 1 → 0 | 1 → 0 | 1 → 0 | - | 1 → 0 |
+| Empty file, re-ingest: records for that doc (expected 0) | 5 → **5** (reader throws) | 5 → **5** | 5 → **5** | 5 → **5** | - | 5 → **5** |
+| Content-free doc (`<!-- comment -->` only), re-ingest: result / records (expected 0) | **succeeded** / **5** | **succeeded** / **5** | **succeeded** / **5** | **succeeded** / **5** | - | **succeeded** / **5** |
+| Delete a source file, re-ingest the folder: stale records | **5** | **5** | **5** | **5** | - | **5** |
+| Same files from a second folder: records before → after | 11 → **22** | 11 → **22** | 11 → **22** | 11 → **22** | - | 11 → **22** |
+| Same, with a relative-id reader wrapper | 11 → 11 | 11 → 11 | 11 → 11 | 11 → 11 | - | 11 → 11 |
+
+The vector-search row was added after the Qdrant run, and no Qdrant server was available for the rerun.
 
 ### Root causes (from source)
 
@@ -60,6 +64,29 @@ The corpus has 6 Markdown docs split into 16 chunks (`HeaderChunker`, 200 tokens
   ```
 
   It belongs on the writer, for example `VectorStoreWriter.DeleteAsync(string documentId)`, reusing its existing paginated key lookup.
+- **Finding 6.**
+  - Preview 1 declared `DocumentId` with `IsIndexed = true` in the writer's collection definition. dotnet/extensions#7396 ("Enhancing VectorStoreWriter for better RAG support") moved the schema onto `IngestionChunkVectorRecord` attributes and dropped the flag. `main` still has the Preview 1 definition, so only the Preview 2 branch and dotnet/extensions#7904 are affected.
+  - Stores that can filter on any field (InMemory, SQLite, Qdrant, pgvector) don't notice. Stores that require filterable fields to be declared do. Azure AI Search is confirmed; Cosmos DB and Pinecone are likely affected but untested.
+  - No open PR fixes it (searched for `IngestionChunkVectorRecord` and "DocumentId IsIndexed").
+  - Fix: `[VectorStoreData(IsIndexed = true)]` on `DocumentId`, plus a test asserting the record definition marks it indexed.
+- **Finding 7.**
+  - The Azure AI Search connector serializes the whole record with System.Text.Json. `Content` and `Embedding` are public properties that aren't mapped as data or vector properties, so they are sent, and the service rejects the unknown field.
+  - Fix in MEDI: `[JsonIgnore]` on both. The alternative, a connector change to serialize only mapped properties, would also help custom record types.
+  - Workaround used in the spike (from `s4.cs`):
+
+    ```csharp
+    sealed class IndexedRecord : IngestionChunkVectorRecord
+    {
+        [VectorStoreData(IsIndexed = true)]
+        public override string DocumentId { get; set; } = string.Empty;
+
+        [JsonIgnore]
+        public override AIContent? Content { get => base.Content; set => base.Content = value; }
+
+        [JsonIgnore]
+        public override AIContent? Embedding => base.Embedding;
+    }
+    ```
 
 ### Code-review risk (not exercised)
 
@@ -71,17 +98,18 @@ The corpus has 6 Markdown docs split into 16 chunks (`HeaderChunker`, 200 tokens
 |---|---|---|
 | InMemory | works | this spike |
 | SQLite-vec | works | this spike |
-| Azure AI Search | write works per dotnet/extensions#7789, but the template's DI registration only offers `string` keys; dotnet/extensions#7789 (open, targets `main`) switches the template's read side to `string` | PR description; not run here |
+| Azure AI Search | works, but only with the workaround record (findings 6 and 7). The template's DI registration only offers `string` keys; dotnet/extensions#7789 (open, targets `main`) switches the template's read side to `string` | this spike |
 | Qdrant | works | this spike (local server, gRPC) |
-| pgvector | untested | needs a container |
+| pgvector | works with the default record | this spike (Azure Database for PostgreSQL, `vector` extension, Entra token auth) |
 
 ## Recommendation for A4
 
 1. **Preview 2 blockers**:
    - fix findings 1 and 2, with tests;
-   - make default file ids stable (relative to the ingested directory) or add an identifier option, then update samples (finding 3).
+   - make default file ids stable (relative to the ingested directory) or add an identifier option, then update samples (finding 3);
+   - fix findings 6 and 7 in one small PR (`IsIndexed` on `DocumentId`, `[JsonIgnore]` on `Content` and `Embedding`), with a test. Until then, the Azure AI Search template path in Preview 2 is broken.
 2. **Preview 2 should-fix**: add `DeleteAsync(documentId)` on `VectorStoreWriter` (finding 4). Without it, the "keep your index in sync" story in docs is a code snippet against the raw collection.
-3. **Template keys**: keep Guid auto keys and land dotnet/extensions#7789 for Azure AI Search. Qdrant is verified. pgvector and Azure AI Search remain unverified; run them when Postgres or credentials are available.
+3. **Template keys**: keep Guid auto keys and land dotnet/extensions#7789 for Azure AI Search. Qdrant and pgvector are verified. Azure AI Search keys are verified with the workaround record.
 4. **Docs (E3)** must cover:
    - re-ingest semantics (replace by `DocumentId`);
    - orphan chunks on partial failure (S1);
@@ -91,7 +119,7 @@ The corpus has 6 Markdown docs split into 16 chunks (`HeaderChunker`, 200 tokens
 
 ## Limits
 
-- Two embedded stores and one server store (Qdrant). Findings 1 to 4 reproduce identically on all three, which confirms they come from writer and reader logic. pgvector and Azure AI Search key behavior is unverified.
-- To include Qdrant, start a local server on port 6334 and set `SPIKE_QDRANT=1`.
+- Two embedded stores and three server stores. Findings 1 to 4 reproduce identically on all five, which confirms they come from writer and reader logic. Cosmos DB, Pinecone and other filter-strict stores are untested.
+- `SPIKE_STORES` picks the stores (for example `inmemory,sqlite,qdrant,pgvector,azure-ai-search`). Qdrant needs a local server on port 6334. The cloud stores read endpoints from the git-ignored `local/azure.env` and authenticate with the Azure CLI login, so no secrets are in the repo.
 - Hash embeddings; no retrieval-quality claims.
 - Rerun with `.\run.ps1 s4-stores\s4.cs -Variant port` (or `v7904`).
