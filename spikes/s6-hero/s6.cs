@@ -1,0 +1,351 @@
+// S6: hero end-to-end. PDF -> DocumentExtractionReader (CommunityToolkit provider) -> HeaderChunker -> VectorStoreWriter
+// with persisted page + polygon -> retrieval -> chat answer citing [p.N] -> highlighted source crop.
+// Providers are swapped with one line (Provider(name)). Local providers run; cloud providers are constructed only
+// (no credentials in this repo), which still proves they compile and load against the variant's abstractions.
+// The CommunityToolkit packages are built against the shipped 11.0.0-preview.1 abstractions and run here against
+// 11.1.0-spike.v7904, so a clean run is also the binary-compatibility check.
+// Model outputs are cached in model-outputs.json; delete it and set SPIKE_OLLAMA=1 to regenerate.
+//   make-handbook.cs first, then: SPIKE_OLLAMA=1 ./run.ps1 s6-hero/s6.cs -Variant v7904
+#:package Microsoft.Extensions.DataIngestion@$(Medi)
+#:package Microsoft.Extensions.DataIngestion.DocumentExtraction@$(Medi)
+#:package Microsoft.Extensions.DocumentExtraction.Abstractions@$(Medi)
+#:package CommunityToolkit.DocumentExtraction.PdfPig@1.0.0-spike.ctk
+#:package CommunityToolkit.DocumentExtraction.VisionLanguageModel@1.0.0-spike.ctk
+#:package CommunityToolkit.DocumentExtraction.AzureDocumentIntelligence@1.0.0-spike.ctk
+#:package CommunityToolkit.DocumentExtraction.AzureContentUnderstanding@1.0.0-spike.ctk
+#:package CommunityToolkit.DocumentExtraction.Mistral@1.0.0-spike.ctk
+#:package Microsoft.ML.Tokenizers.Data.O200kBase@1.0.1
+#:package System.Drawing.Common@10.0.5
+#:project ../SpikeKit/SpikeKit.csproj
+#:property TargetFramework=net10.0
+#:property PublishAot=false
+#:property NoWarn=$(NoWarn);MEDI001;EXTEXP0019;MEDE0001;MEAI001;IL2026;IL3050;CTDE0001;CA1416
+
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Azure.Core;
+using CommunityToolkit.DocumentExtraction.AzureContentUnderstanding;
+using CommunityToolkit.DocumentExtraction.AzureDocumentIntelligence;
+using CommunityToolkit.DocumentExtraction.Mistral;
+using CommunityToolkit.DocumentExtraction.PdfPig;
+using CommunityToolkit.DocumentExtraction.VisionLanguageModel;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DataIngestion;
+using Microsoft.Extensions.DataIngestion.Chunkers;
+using Microsoft.Extensions.DocumentExtraction;
+using Microsoft.Extensions.Documents;
+using Microsoft.Extensions.VectorData;
+using Microsoft.ML.Tokenizers;
+using SpikeKit;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.PageSegmenter;
+
+string variant = Environment.GetEnvironmentVariable("SPIKE_VARIANT") ?? "v7904";
+string here = Path.GetDirectoryName(Here())!;
+string pdfDir = Path.Combine(here, "..", "corpus", "pdf");
+var tokenizer = TiktokenTokenizer.CreateForModel("gpt-4o");
+var cache = new ModelCache(Path.Combine(here, "model-outputs.json"));
+
+// Ground truth: source doc -> handbook page.
+var pageOf = JsonDocument.Parse(File.ReadAllText(Path.Combine(pdfDir, "handbook-pages.json"))).RootElement
+    .EnumerateArray().ToDictionary(e => e.GetProperty("doc").GetString()!, e => e.GetProperty("page").GetInt32());
+var questions = File.ReadLines(Path.Combine(here, "..", "corpus", "golden.jsonl")).Select(l =>
+{
+    var r = JsonDocument.Parse(l).RootElement;
+    return new Question(r.GetProperty("id").GetString()!, r.GetProperty("question").GetString()!,
+        r.GetProperty("must").EnumerateArray().Select(e => e.GetString()!).ToArray(), pageOf[r.GetProperty("doc").GetString()!]);
+}).ToList();
+
+using var queryEmbedder = Models.Embedder();
+using var chat = new CachedChatClient(Models.Chat(), cache);
+using var vision = new CachedChatClient(Models.Chat(Models.VisionModel), cache);
+
+// Binary compatibility: which abstractions assembly the toolkit providers bind to at run time.
+var abstractions = typeof(DocumentExtractionClient).Assembly.GetName();
+var ctkRef = typeof(PdfPigDocumentExtractionClient).Assembly.GetReferencedAssemblies().First(a => a.Name == abstractions.Name);
+var report = new Report($"S6 hero end-to-end: {variant}")
+    .Line($"Models: embeddings {Models.EmbeddingModel}, chat {Models.ChatModel}, vision {Models.VisionModel}. Chunkers 256 tokens. In-memory store. Top 5.")
+    .Line($"Binary compatibility: toolkit providers compiled against {ctkRef.Name} {ctkRef.Version}; loaded {abstractions.Name} {abstractions.Version} from {variant}.")
+    .Line("");
+
+// Cloud providers: construct only.
+var construct = new List<object?[]>();
+foreach (string name in new[] { "document-intelligence", "content-understanding", "mistral" })
+{
+    try
+    {
+        var client = Provider(name);
+        _ = new DocumentExtractionReader(client);
+        construct.Add([name, client.GetType().Name, "constructed; reader accepts it", "needs credentials to run"]);
+    }
+    catch (Exception ex)
+    {
+        construct.Add([name, "-", $"{ex.GetType().Name}: {ex.Message}", "-"]);
+    }
+}
+
+var pageImages = Directory.GetFiles(pdfDir, "handbook-p*.png").Order().Select(f => new FileInfo(f)).ToArray();
+var pdf = new FileInfo(Path.Combine(pdfDir, "handbook.pdf"));
+var runs = new (string Name, string Provider, string Chunker, string Label, FileInfo[] Files)[]
+{
+    ("pdfpig", "pdfpig", "header", "PdfPig defaults + HeaderChunker", [pdf]),
+    ("pdfpig-roles", "pdfpig-roles", "header", "PdfPig + font-size roleResolver + HeaderChunker", [pdf]),
+    ("pdfpig-section", "pdfpig", "section", "PdfPig defaults + SectionChunker", [pdf]),
+    ("docstrum-section", "docstrum", "section", "PdfPig Docstrum blocks + SectionChunker", [pdf]),
+    ("docstrum-roles", "docstrum-roles", "header", "PdfPig Docstrum blocks + font-size roleResolver + HeaderChunker", [pdf]),
+    ("vlm", "vlm", "header", $"VLM ({Models.VisionModel}) on page images + HeaderChunker", pageImages),
+    ("vlm-structured", "vlm-structured", "header", $"VLM ({Models.VisionModel}, structured output) on page images", pageImages),
+};
+
+var summary = new List<object?[]>();
+var details = new StringBuilder();
+foreach (var (name, provider, chunkerKind, label, files) in runs)
+{
+    // ---- the hero: one line picks the provider; the rest is unchanged ----
+    var reader = new DocumentExtractionReader(Provider(provider));
+    var store = Stores.InMemory(new ContentEmbedder(new PrefixEmbedder(Models.Embedder(), "search_document: ")));
+    var collection = store.GetIngestionRecordCollection<CitedRecord>($"s6{name}", Models.EmbeddingDimensions);
+    var chunkerOptions = new IngestionChunkerOptions(tokenizer) { MaxTokensPerChunk = 256 };
+    IngestionChunker chunker = chunkerKind == "section" ? new SectionChunker(chunkerOptions) : new HeaderChunker(chunkerOptions);
+    using var pipeline = new IngestionPipeline(reader, chunker, new CitedWriter(collection));
+
+    var failures = new List<string>();
+    await foreach (var result in pipeline.ProcessAsync(files))
+    {
+        if (!result.Succeeded) failures.Add($"{Path.GetFileName(result.DocumentId)}: {result.Exception!.GetType().Name}: {result.Exception.Message}");
+    }
+
+    await collection.EnsureCollectionExistsAsync();
+    Console.WriteLine($"{name}: ingested, {failures.Count} failures {string.Join("; ", failures)}");
+    var records = await collection.GetAsync(_ => true, 1000).ToListAsync();
+    int withPage = records.Count(r => r.Page is not null);
+    int multiPage = records.Count(r => r.Pages?.Contains(',') == true);
+    int withRegions = records.Count(r => r.Regions is not null);
+
+    // Retrieval and cited answers.
+    int recall = 0, firstPageRight = 0, pagesInclude = 0, located = 0, answerRight = 0, citeRight = 0, citeAny = 0;
+    details.AppendLine($"### {name}").AppendLine();
+    if (failures.Count > 0) details.AppendLine("Failures: " + string.Join("; ", failures)).AppendLine();
+    var rows = new List<object?[]>();
+    foreach (var q in questions)
+    {
+        var vector = (await queryEmbedder.GenerateAsync(["search_query: " + q.Text]))[0].Vector;
+        var hits = await collection.SearchAsync(vector, 5).Select(h => h.Record).ToListAsync();
+        var first = hits.FirstOrDefault(h => q.Must.All(m => Text(h).Contains(m, StringComparison.OrdinalIgnoreCase)));
+        if (first is not null) recall++;
+        int? found = first?.Page ?? PageFromName(first?.DocumentId);
+        if (found == q.Page) firstPageRight++;
+        if (first is not null && PagesOf(first).Contains(q.Page)) pagesInclude++;
+        var region = first?.Regions is { } rj
+            ? JsonSerializer.Deserialize<Region[]>(rj)!.FirstOrDefault(r => r.P == q.Page && r.T.Contains(q.Must[0], StringComparison.OrdinalIgnoreCase))
+            : null;
+        if (region is not null) located++;
+        if (q.Id == "q6" && region is not null)
+        {
+            details.AppendLine($"q6 answer block on p.{region.P}, box [{string.Join(", ", region.B)}]: `{Highlight(region, $"highlight-{name}.png")}`.").AppendLine();
+        }
+
+        string sources = string.Join("\n\n", hits.Select(h => $"{Label(h)} {Text(h)}"));
+        var answer = await chat.GetResponseAsync(
+            [new(ChatRole.System, "Answer the question using only the sources. Each source starts with its page as [p.N]. End the answer with the page citation(s) you used, written as [p.N]. If the sources do not contain the answer, say so."),
+             new(ChatRole.User, $"Sources:\n{sources}\n\nQuestion: {q.Text}")],
+            new ChatOptions { Temperature = 0 });
+        string text = answer.Text.Trim();
+        bool ok = q.Must.All(m => text.Contains(m, StringComparison.OrdinalIgnoreCase));
+        var cited = Regex.Matches(text, @"\[p\.(\d+)\]").Select(m => int.Parse(m.Groups[1].Value)).ToHashSet();
+        if (ok) answerRight++;
+        if (cited.Count > 0) citeAny++;
+        if (cited.Contains(q.Page)) citeRight++;
+        rows.Add([q.Id, first is null ? "miss" : "hit", first is null ? "-" : Label(first), q.Page, region is null ? "-" : "yes", ok ? "yes" : "no", cited.Count == 0 ? "-" : string.Join(",", cited.Order()), Flat(text)]);
+    }
+
+    details.AppendLine(Report.Redact(Markdown(["Id", "Retrieved", "Hit pages", "Truth", "Block located", "Answer ok", "Cited", "Answer"], rows))).AppendLine();
+    if (records.FirstOrDefault(r => r.Regions is not null) is { } sample)
+    {
+        details.AppendLine($"Sample persisted record: DocumentId `{Path.GetFileName(sample.DocumentId)}`, Page `{sample.Page}`, Pages `{sample.Pages}`, Regions `{Flat(sample.Regions![..Math.Min(160, sample.Regions!.Length)])}...`.").AppendLine();
+    }
+
+    int n = questions.Count;
+    summary.Add([label, failures.Count == 0 ? "ok" : $"{failures.Count}/{files.Length} failed", records.Count,
+        Pct(withPage, records.Count), Pct(multiPage, records.Count), Pct(withRegions, records.Count),
+        Pct(recall, n), Pct(firstPageRight, n), Pct(pagesInclude, n), Pct(located, n), Pct(answerRight, n), Pct(citeAny, n), Pct(citeRight, n)]);
+}
+
+report.Table(["Run", "Ingest", "Records", "Page on record", "Spans pages", "Regions on record", "Recall@5", "First page right", "Pages include truth", "Block located", "Answer correct", "Cites a page", "Cites right page"], summary)
+    .Line("")
+    .Line("First page right = the first satisfying hit's first persisted page (or, when the record has none, the page parsed from the image file name, which is application knowledge, not provider output).")
+    .Line("Block located = that hit has a persisted region on the right page whose text contains the answer, so the UI can highlight it.")
+    .Line("")
+    .Line("## Cloud providers (construct only)")
+    .Line("")
+    .Table(["Provider", "Type", "Result", "Run"], construct)
+    .Line("")
+    .Line("## Per question")
+    .Line("")
+    .Line(details.ToString().TrimEnd());
+string resultsPath = Path.Combine(here, $"results-{variant}.md");
+File.Delete(resultsPath);
+report.Write(resultsPath);
+cache.Save();
+Console.WriteLine(File.ReadAllText(resultsPath));
+
+DocumentExtractionClient Provider(string name) => name switch
+{
+    "pdfpig" => new PdfPigDocumentExtractionClient(),
+    "pdfpig-roles" => new PdfPigDocumentExtractionClient(roleResolver: FontRole),
+    "docstrum" => new PdfPigDocumentExtractionClient(DocstrumBoundingBoxes.Instance),
+    "docstrum-roles" => new PdfPigDocumentExtractionClient(DocstrumBoundingBoxes.Instance, roleResolver: FontRole),
+    "vlm" => new VisionLanguageModelDocumentExtractionClient(vision),
+    "vlm-structured" => new VisionLanguageModelDocumentExtractionClient(vision, new() { UseStructuredOutput = true }),
+    "document-intelligence" => new DocumentIntelligenceExtractionClient(new Uri("https://example.invalid/"), new StubCredential()),
+    "content-understanding" => new ContentUnderstandingExtractionClient(new Uri("https://example.invalid/"), new StubCredential()),
+    "mistral" => new MistralDocumentExtractionClient(new Uri("https://example.invalid/"), new StubCredential()),
+    _ => throw new ArgumentOutOfRangeException(nameof(name)),
+};
+
+string Highlight(Region region, string fileName)
+{
+    var box = region.B; // left, bottom, right, top in PDF points, bottom-left origin
+    const int Scale = 2;
+    const double PageH = 842;
+    using var page = new Bitmap(Path.Combine(pdfDir, $"handbook-p{region.P}.png"));
+    using (var g = Graphics.FromImage(page))
+    using (var pen = new Pen(Color.FromArgb(220, 255, 140, 0), 4))
+    using (var fill = new SolidBrush(Color.FromArgb(60, 255, 200, 0)))
+    {
+        var rect = new RectangleF((float)(box[0] * Scale) - 6, (float)((PageH - box[3]) * Scale) - 6,
+            (float)((box[2] - box[0]) * Scale) + 12, (float)((box[3] - box[1]) * Scale) + 12);
+        g.FillRectangle(fill, rect);
+        g.DrawRectangle(pen, rect.X, rect.Y, rect.Width, rect.Height);
+    }
+
+    string path = Path.Combine(here, fileName);
+    page.Save(path, ImageFormat.Png);
+    return fileName;
+}
+
+static string? FontRole(UglyToad.PdfPig.DocumentLayoutAnalysis.TextBlock block) =>
+    block.TextLines.SelectMany(l => l.Words).SelectMany(w => w.Letters).Select(l => l.PointSize).DefaultIfEmpty(0).Max() switch
+    {
+        >= 17 => "title",
+        >= 13 => "sectionheading",
+        _ => null,
+    };
+
+static int? PageFromName(string? id) => id is not null && Regex.Match(id, @"-p(\d+)\.png$") is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;
+
+static string Text(CitedRecord r) => (r.Content as TextContent)?.Text ?? "";
+
+static int[] PagesOf(CitedRecord r) => r.Pages?.Split(',').Select(int.Parse).ToArray() ?? (PageFromName(r.DocumentId) is int p ? [p] : []);
+
+static string Label(CitedRecord r) => r.Pages is null ? "[p.?]" : string.Join(" ", PagesOf(r).Select(p => $"[p.{p}]"));
+
+static string Pct(int a, int b) => b == 0 ? "-" : $"{100.0 * a / b:0}%";
+
+static string Flat(string s) => Regex.Replace(s, @"\s+", " ").Replace("|", "\\|");
+
+static string Markdown(string[] headers, List<object?[]> rows) =>
+    $"| {string.Join(" | ", headers)} |\n|{string.Concat(headers.Select(_ => "---|"))}\n" +
+    string.Join("\n", rows.Select(r => $"| {string.Join(" | ", r)} |"));
+
+static string Here([CallerFilePath] string path = "") => path;
+
+record Question(string Id, string Text, string[] Must, int Page);
+
+/// <summary>One source block: page, box (left, bottom, right, top) and the block's text, for highlighting.</summary>
+record Region(int P, double[] B, string T);
+
+/// <summary>The application's record: the default chunk fields plus durable citation data.</summary>
+sealed class CitedRecord : IngestionChunkVectorRecord
+{
+    [VectorStoreData] public int? Page { get; set; }
+    [VectorStoreData] public string? Pages { get; set; }
+    [VectorStoreData] public string? Regions { get; set; }
+}
+
+/// <summary>Persists where each chunk came from, using the source references the provider attached to its elements.</summary>
+sealed class CitedWriter(VectorStoreCollection<Guid, CitedRecord> collection) : VectorStoreWriter<CitedRecord>(collection)
+{
+    protected override CitedRecord CreateRecord(IngestionChunk chunk)
+    {
+        var record = base.CreateRecord(chunk);
+        var elements = chunk.SourceElements.SelectMany(Flatten).ToList();
+        var pages = elements.SelectMany(e => e.Sources).Select(s => s.Page.PageNumber).OfType<int>().Distinct().Order().ToList();
+        record.Page = pages.Count > 0 ? pages[0] : null;
+        record.Pages = pages.Count > 0 ? string.Join(",", pages) : null;
+        var regions = (
+            from e in elements.OfType<ExtractionDocumentTextElement>()
+            from s in e.Sources
+            where s.Page.PageNumber is not null && s.Polygon.Count > 0
+            select new Region(s.Page.PageNumber!.Value,
+                [.. new[] { s.Polygon.Min(p => p.X), s.Polygon.Min(p => p.Y), s.Polygon.Max(p => p.X), s.Polygon.Max(p => p.Y) }.Select(v => Math.Round(v, 1))],
+                (e.Content as TextContent)?.Text ?? "")).ToList();
+        record.Regions = regions.Count > 0 ? JsonSerializer.Serialize(regions) : null;
+        return record;
+    }
+
+    static IEnumerable<ExtractionDocumentElement> Flatten(ExtractionDocumentElement e) =>
+        e is ExtractionDocumentSection s ? s.Elements.SelectMany(Flatten).Prepend(e) : [e];
+}
+
+sealed class PrefixEmbedder(IEmbeddingGenerator<string, Embedding<float>> inner, string prefix)
+    : DelegatingEmbeddingGenerator<string, Embedding<float>>(inner)
+{
+    public override Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default) =>
+        base.GenerateAsync(values.Select(v => prefix + v), options, cancellationToken);
+}
+
+sealed class StubCredential : TokenCredential
+{
+    public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) => throw new InvalidOperationException("Spike stub: no credentials.");
+    public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext, CancellationToken cancellationToken) => throw new InvalidOperationException("Spike stub: no credentials.");
+}
+
+/// <summary>Caches chat and vision responses by a hash of the request, so reruns are deterministic.</summary>
+sealed class ModelCache(string path)
+{
+    readonly Dictionary<string, string> _entries = File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path))! : [];
+
+    public async Task<string> GetOrAdd(string kind, string request, Func<Task<string>> create)
+    {
+        string key = kind + ":" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request)))[..16];
+        if (_entries.TryGetValue(key, out var hit)) return hit;
+        if (Environment.GetEnvironmentVariable("SPIKE_OLLAMA") != "1") throw new InvalidOperationException($"Cache miss for {kind}; set SPIKE_OLLAMA=1.");
+        _entries[key] = await create();
+        Save();
+        return _entries[key];
+    }
+
+    public void Save() =>
+        File.WriteAllText(path, JsonSerializer.Serialize(new SortedDictionary<string, string>(_entries), new JsonSerializerOptions { WriteIndented = true }));
+}
+
+sealed class CachedChatClient(IChatClient inner, ModelCache cache) : DelegatingChatClient(inner)
+{
+    public override async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var list = messages.ToList();
+        var request = new StringBuilder(options?.ResponseFormat is ChatResponseFormatJson ? "json\n" : "text\n");
+        foreach (var m in list)
+        {
+            request.Append(m.Role).Append(':');
+            foreach (var c in m.Contents)
+            {
+                request.Append(c switch
+                {
+                    TextContent t => t.Text,
+                    DataContent d => d.MediaType + Convert.ToHexString(SHA256.HashData(d.Data.Span)),
+                    _ => c.GetType().Name,
+                });
+            }
+            request.Append('\n');
+        }
+
+        string text = await cache.GetOrAdd("chat", request.ToString(), async () => (await base.GetResponseAsync(list, options, cancellationToken)).Text);
+        return new ChatResponse(new ChatMessage(ChatRole.Assistant, text));
+    }
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "page": 1,
+    "doc": "fares.md",
+    "text": "Fares Harbor Line sells single, return and season tickets. Prices are in credits (cr). Standard fares Ticket    Adult    Child (5-15)    Concession Single    4.20 cr    2.10 cr    2.80 cr Return    7.60 cr    3.80 cr    5.00 cr Day pass    11.00 cr    5.50 cr    7.30 cr Children under five travel free when accompanied by a paying adult. Season tickets - Weekly: 32 cr - Monthly: 118 cr - Monthly tickets can be paused once per year for up to 21 days. - A paused ticket must be resumed at a ticket office. - Annual: 1,190 cr Bicycles Bicycles travel for a flat 1.00 cr per journey. Folding bicycles that are folded travel free."
+  },
+  {
+    "page": 2,
+    "doc": "schedule.md",
+    "text": "Schedule Routes ### Route H1: Old Quay to Lantern Point Departs every 12 minutes between 06:00 and 20:00, then every 30 minutes until 23:30. ### Route H2: Lantern Point to Gull Island Departs every 40 minutes. The last return sailing from Gull Island leaves at 21:10. #### Winter timetable From 1 November to 28 February, Route H2 departs every 60 minutes and the last return sailing leaves at 18:50. ### Route H3: Old Quay to Saltmarsh (express) Departure    Arrival    Days 07:15    07:41    Mon-Fri 08:15    08:41    Mon-Fri 17:30    17:56    Mon-Fri 18:30    18:56    Mon-Fri 10:00    10:26    Sat-Sun Disruption Sailings are cancelled when the wind exceeds 45 knots at the Lantern Point gauge."
+  },
+  {
+    "page": 3,
+    "doc": "accessibility.md",
+    "text": "Accessibility Every Harbor Line vessel built after 2019 has a level boarding ramp. The older vessels, Petrel and Kittiwake, use a portable ramp that crew deploy on request; ask at the gangway at least five minutes before departure. Assistance dogs are welcome on all routes and do not need a ticket. Other dogs travel for 1.00 cr and must stay on a lead on the open deck. Wheelchair spaces are marked on the main deck near the bow. Each vessel has two spaces, and they can be reserved up to seven days ahead by calling the assistance line. Unreserved spaces are offered on a first-come basis. Hearing loops are installed at every ticket office. On board, announcements are shown on the passenger information screens as well as spoken. (Figure: Route map showing the three Harbor Line routes and step-free piers) Step-free piers are Old Quay, Lantern Point and Saltmarsh. Gull Island pier has eleven steps at low tide; at high tide it is step-free. Tide times are posted at each pier. If a lift or ramp is out of service, staff will arrange a free taxi to the nearest step-free pier."
+  },
+  {
+    "page": 4,
+    "doc": "incidents.md",
+    "text": "Reporting an incident Safety first: if anyone is in danger, tell the nearest crew member immediately. To report an incident after your journey: 1. Note the route, vessel name and departure time. 2. Fill in the incident form within 14 days. 3. Keep your ticket; refunds need the ticket number. Refunds for a cancelled sailing are automatic for season tickets. Single and return tickets are refunded in full if requested within 30 days. See also Fares and Schedule."
+  },
+  {
+    "page": 5,
+    "doc": "lost-property.md",
+    "text": "Lost property Items found on board are kept at the Old Quay office for 28 days, then donated. Phones and wallets are kept for 90 days. Collection requires photo ID and a 2.00 cr handling fee."
+  },
+  {
+    "page": 6,
+    "doc": "api.md",
+    "text": "Developer API The departures API returns live sailing information. Get departures GET /v2/departures?pier={pierCode} Pier codes are OQ (Old Quay), LP (Lantern Point), GI (Gull Island) and SM (Saltmarsh). GET /v2/departures?pier=LP Accept: application/json { \u0022pier\u0022: \u0022LP\u0022, \u0022departures\u0022: [ { \u0022route\u0022: \u0022H2\u0022, \u0022time\u0022: \u002214:40\u0022, \u0022status\u0022: \u0022on-time\u0022 }, { \u0022route\u0022: \u0022H1\u0022, \u0022time\u0022: \u002214:42\u0022, \u0022status\u0022: \u0022delayed\u0022, \u0022delayMinutes\u0022: 6 } ] } Rate limits Clients may make 60 requests per minute. Exceeding the limit returns HTTP 429 with a Retry-After header in seconds."
+  }
+]
