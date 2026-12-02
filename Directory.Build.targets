@@ -1,0 +1,3 @@
+<Project>
+  <!-- Intentionally empty: stops file-based apps and SpikeKit from importing Directory.Build.targets from parent folders. -->
+</Project>

@@ -1,0 +1,33 @@
+# Secrets and machine-specific notes: never commit
+.env
+.env.*
+*.pfx
+*.pem
+*.key
+secrets.json
+appsettings.*.local.json
+local.md
+local/
+
+# Spike build outputs, local feeds and worktrees
+bin/
+obj/
+artifacts/
+feed/
+worktrees/
+wt-*/
+*.binlog
+
+# Raw traces and telemetry exports (may contain headers or endpoints)
+traces/
+*.har
+*.trace.json
+
+# Corpus files fetched by corpus/fetch.ps1 (only licensed small files are committed explicitly)
+spikes/corpus/fetched/
+
+# Tools
+tools/
+.vs/
+.vscode/
+*.user
