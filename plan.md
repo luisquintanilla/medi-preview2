@@ -475,7 +475,7 @@ Evidence is in `spikes/*/RESULT.md`; each decision is an ADR in `decisions/`. Al
 | A1 | dotnet/extensions#7904 pipeline shape (reader constructor kept, readerless `ProcessAsync(IngestionDocument)`), landed separately from its document-model replacement. Defer `IAsyncEnumerable` input. | S1 |
 | A2 | Vb (Documents.Abstractions at `preview`) if dotnet/extensions#7963 and #7991 clear API review before code-complete, else Va with the `EXTEXP0019` suppression documented. Skip Vc. | S2 |
 | A3 | P1: emit caption + OCR. Figure-OCR recall 60% → 100%, body unchanged. P3 is a Preview 3 candidate. | S3 |
-| A4 | Blockers: zero-chunk re-ingest keeps stale chunks, empty Markdown throws, absolute-path `DocumentId`, and the default record fails on Azure AI Search (`DocumentId` not indexed, a regression from #7396; unmapped `Content`/`Embedding` serialized). Should-fix: `VectorStoreWriter.DeleteAsync(documentId)`. Keep Guid keys; land #7789. | S4 (InMemory, SQLite-vec, Qdrant, pgvector, Azure AI Search), S8 |
+| A4 | Blockers: zero-chunk re-ingest keeps stale chunks, empty Markdown throws, absolute-path `DocumentId`, and the default record fails on Azure AI Search (`DocumentId` not indexed, a regression from #7396; unmapped `Content`/`Embedding` serialized), and documents over 1,000 chunks leave orphans on pgvector (key lookup pages without `ORDER BY`). Should-fix: `VectorStoreWriter.DeleteAsync(documentId)`. Keep Guid keys; land #7789. | S4 (InMemory, SQLite-vec, Qdrant, pgvector, Azure AI Search), S8 |
 | A5 | L1: separate DocumentExtraction package at `dev` with MEDE0001. Revisit L2 at `preview`. | S5, S6 |
 | T | "Grounded by default." Tagline: "Every chunk knows where it came from: the page, and the region on that page, with providers that report layout." Drop "any document" and "any provider" claims. Document Intelligence gives 100% page and region fidelity out of the box. | S6 (local and cloud) |
 
@@ -485,6 +485,7 @@ Evidence is in `spikes/*/RESULT.md`; each decision is an ADR in `decisions/`. Al
   - zero-chunk documents purge old chunks and are visible to the caller (S4, S6, S8);
   - empty Markdown yields an empty document (S4, S8);
   - stable default `DocumentId` (S4);
+  - order the writer's pre-existing key lookup by key, with a test over 1,000 chunks; without it pgvector leaves 1,000+ orphans per re-ingest once the table is large enough for a parallel scan (S4 finding 8);
   - `VectorStoreWriter.DeleteAsync(documentId)` (S4);
   - `OperationCanceledException` propagation and the `SetMetadata` default (S1);
   - `ImageAlternativeTextEnricher`: one image per call, and surface un-enriched images (S3);
@@ -495,7 +496,7 @@ Evidence is in `spikes/*/RESULT.md`; each decision is an ADR in `decisions/`. Al
 - **Chunkers:** no chunker is page-aware; `HeaderChunker` merges pages. Docs recommend `SectionChunker` for paged documents. `HeaderChunker` ignores `OverlapTokens` (#7825 confirmed).
 - **Samples:** guard against empty retrieval; without it the model invents citations (S6).
 - **Launch dependency (G4, F3):** publish at least one CommunityToolkit extraction provider (PdfPig) to NuGet. CommunityToolkit follow-ups: Docstrum as the PdfPig default segmenter; page numbers from the VLM provider; pages and paragraph regions from the Content Understanding adapter (today one whole-document element).
-- **Verified in the Wave 2 cloud run:** Document Intelligence 100% page and region fidelity; Mistral pages only; Content Understanding adapter coarse (S6). Hosted chat models (`gpt-4.1-mini`, `gpt-4.1`) honor the enricher's one-caption-per-image contract, and the mini caption still drops facts, so A3 P1 stands (S3). #7297 not reproduced with hosted embeddings (S8). pgvector works; Azure AI Search needs the record fix (S4).
+- **Verified in the Wave 2 cloud run:** Document Intelligence 100% page and region fidelity; Mistral pages only; Content Understanding adapter coarse (S6). Hosted chat models (`gpt-4.1-mini`, `gpt-4.1`) honor the enricher's one-caption-per-image contract, and the mini caption still drops facts, so A3 P1 stands (S3). #7297 not reproduced with hosted embeddings (S8). pgvector works; Azure AI Search needs the record fix (S4). Local Docker reruns: Qdrant vector search works, and pgvector loses keys when paging a document over 1,000 chunks; `OrderBy(Key)` fixes it (S4 finding 8).
 - **Measured the two open PRs live (S9):**
   - dotnet/extensions#7963 lifts app-code reading from 0.05–0.06 to 0.85–0.91 recall on Document Intelligence and Content Understanding (`prebuilt-layout`), and leaves MEDI chunks byte-identical. Position it as the reading API, not a retrieval fix.
   - CommunityToolkit/AI#102 takes VLM answers citing the right page from 0% to 42% (`PageRendering`) and to 100% (with Markdown `ReplyDecoding`).

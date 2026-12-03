@@ -53,6 +53,15 @@ public static class Stores
         return new PostgresVectorStore(builder.Build(), ownsDataSource: true, new() { EmbeddingGenerator = generator });
     }
 
+    /// <summary>Local pgvector container on 127.0.0.1:5432 with trust auth (no password):
+    /// <c>docker run -d -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5432:5432 pgvector/pgvector:pg17</c>.</summary>
+    public static VectorStore PgVectorLocal(IEmbeddingGenerator? generator)
+    {
+        var builder = new NpgsqlDataSourceBuilder("Host=127.0.0.1;Port=5432;Username=postgres;Database=postgres");
+        builder.UseVector();
+        return new PostgresVectorStore(builder.Build(), ownsDataSource: true, new() { EmbeddingGenerator = generator });
+    }
+
     private static string Required(string name) =>
         Models.Env(name) ?? throw new InvalidOperationException($"Set {name} (see spikes/local/azure.env).");
 
@@ -63,6 +72,7 @@ public static class Stores
         "qdrant" => Qdrant(generator),
         "azure-ai-search" => AzureAISearch(generator),
         "pgvector" => PgVector(generator),
+        "pgvector-local" => PgVectorLocal(generator),
         _ => throw new NotSupportedException($"Store '{kind}' is not available in this environment."),
     };
 }

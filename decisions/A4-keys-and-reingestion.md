@@ -26,6 +26,7 @@ Spike S4, [RESULT.md](../spikes/s4-stores/RESULT.md). Identical numbers on InMem
 | Source file deleted | 5 stale chunks; no delete API |
 | Same files from a second folder | 11 → **22** records (absolute-path `DocumentId`) |
 | Guid auto keys (dotnet/extensions#7423) | work |
+| Document over 1,000 chunks, pgvector, large table (parallel scan) | re-ingest leaves **1,000 to 1,374 orphans**: old keys are paged with `Skip` and no `ORDER BY`; `OrderBy(Key)` misses 0 |
 | Azure AI Search, default record | **every ingest fails**: `DocumentId` is not filterable (Preview 1 had `IsIndexed = true`; dropped in dotnet/extensions#7396) |
 | Azure AI Search, `DocumentId` indexed | upsert fails: unmapped `Content` and `Embedding` are serialized; `[JsonIgnore]` on both fixes it |
 
@@ -38,6 +39,7 @@ S6 and S8 hit the same zero-chunk class: a heading-only document and fenced code
    - a document that yields zero chunks purges its old chunks (and the zero-chunk case is visible to the caller);
    - an empty Markdown file yields an empty document, not an exception;
    - the default `DocumentId` is stable: relative to the ingested directory, or set by an identifier option;
+   - the writer's pre-existing key lookup is ordered by key, with a test over 1,000 chunks (same code on `main`);
    - `IngestionChunkVectorRecord` works on Azure AI Search: `IsIndexed = true` on `DocumentId`, `[JsonIgnore]` on `Content` and `Embedding`. This is a regression from Preview 1 and a small, separate PR.
 2. **Should-fix:** `VectorStoreWriter.DeleteAsync(documentId)`.
 3. **Keys:** keep Guid auto keys; land dotnet/extensions#7789 for Azure AI Search.
